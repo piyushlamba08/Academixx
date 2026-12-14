@@ -748,6 +748,15 @@ const QuizEngine = {
         if (!user || !correct) return false;
         if (user === correct) return true;
 
+        // Handles multi-part answers where units/commas differ slightly (e.g. "Rate = 5.556%" vs "Rate = 5.556", "5,400" vs "5400").
+        const looseNormalise = (value) => value
+            .replace(/(\d),(?=\d{3}\b)/g, '$1')
+            .replace(/(\d)\s*%/g, '$1')
+            .replace(/[₹$€]\s*/g, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+        if (looseNormalise(user) === looseNormalise(correct)) return true;
+
         // Handles answer formats such as "A) ₹700", "700", "700.00", and "700%" safely.
         const numericValue = (value) => {
             if (!/^[₹$€]?\s*-?[\d,]+(?:\.\d+)?\s*%?$/.test(value)) return null;

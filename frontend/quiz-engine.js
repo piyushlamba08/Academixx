@@ -739,6 +739,7 @@ const QuizEngine = {
 
     answersMatch(userAnswer, correctAnswer) {
         const normalise = (value) => String(value ?? '')
+            .replace(/<[^>]+>/g, ' ')
             .replace(/^\s*(?:option\s*)?[\(\[]?[a-d][\)\].:-]\s*/i, '')
             .replace(/\s+/g, ' ')
             .trim()

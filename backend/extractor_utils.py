@@ -49,6 +49,14 @@ def parse_raw_questions(raw_text: str) -> List[dict]:
                 s = re.sub(r'(\d),(?=\d{3}\b)', r'\1', s.strip().lower())
                 s = re.sub(r'(\d)\s*%', r'\1', s)
                 s = re.sub(r'[₹$€]\s*', '', s)
+                s = re.sub(r'\b(?:rs\.?|rupees|inr)\b', '', s)
+                s = re.sub(r'\byears?\b|\byrs?\b', 'years', s)
+                s = re.sub(r'\bmonths?\b|\bmos?\b', 'months', s)
+                s = re.sub(r'\bdays?\b', 'days', s)
+                s = re.sub(r'\bhours?\b|\bhrs?\b', 'hours', s)
+                s = re.sub(r'\bminutes?\b|\bmins?\b', 'minutes', s)
+                s = re.sub(r'\bseconds?\b|\bsecs?\b', 'seconds', s)
+                s = re.sub(r'\bkmph\b|\bkm/h\b', 'km/h', s)
                 return re.sub(r'\s+', ' ', s).strip()
 
             matched_answer = ""
@@ -63,6 +71,18 @@ def parse_raw_questions(raw_text: str) -> List[dict]:
                     if _loose_norm(opt) == target_norm:
                         matched_answer = opt
                         break
+
+            # If still unmatched and answer is a bare number (e.g. "27") while exactly one option has that number (e.g. "27 years"), snap to it
+            if not matched_answer and correct_answer and not re.search(r'[a-z]', target_norm):
+                ans_nums = [float(x) for x in re.findall(r'-?\d+(?:\.\d+)?', target_norm)]
+                if ans_nums:
+                    num_matches = []
+                    for opt in opts_list:
+                        opt_nums = [float(x) for x in re.findall(r'-?\d+(?:\.\d+)?', _loose_norm(opt))]
+                        if len(opt_nums) == len(ans_nums) and all(abs(a - b) < 1e-6 for a, b in zip(opt_nums, ans_nums)):
+                            num_matches.append(opt)
+                    if len(num_matches) == 1:
+                        matched_answer = num_matches[0]
 
             if not matched_answer:
                 matched_answer = correct_answer

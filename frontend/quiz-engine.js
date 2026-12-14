@@ -748,16 +748,30 @@ const QuizEngine = {
         if (!user || !correct) return false;
         if (user === correct) return true;
 
-        // Handles multi-part answers where units/commas differ slightly (e.g. "Rate = 5.556%" vs "Rate = 5.556", "5,400" vs "5400").
+        // Normalize common unit abbreviations, currency symbols, commas, and punctuation spacing
         const looseNormalise = (value) => value
             .replace(/(\d),(?=\d{3}\b)/g, '$1')
             .replace(/(\d)\s*%/g, '$1')
             .replace(/[₹$€]\s*/g, '')
+            .replace(/\b(?:rs\.?|rupees|inr)\b/g, '')
+            .replace(/\byears?\b|\byrs?\b/g, 'years')
+            .replace(/\bmonths?\b|\bmos?\b/g, 'months')
+            .replace(/\bdays?\b/g, 'days')
+            .replace(/\bhours?\b|\bhrs?\b/g, 'hours')
+            .replace(/\bminutes?\b|\bmins?\b/g, 'minutes')
+            .replace(/\bseconds?\b|\bsecs?\b/g, 'seconds')
+            .replace(/\bkmph\b|\bkm\/h\b/g, 'km/h')
+            .replace(/\bmps\b|\bm\/s\b/g, 'm/s')
+            .replace(/\s*([:=,/])\s*/g, '$1')
+            .replace(/\.+$/, '')
             .replace(/\s+/g, ' ')
             .trim();
-        if (looseNormalise(user) === looseNormalise(correct)) return true;
 
-        // Handles answer formats such as "A) ₹700", "700", "700.00", and "700%" safely.
+        const userLoose = looseNormalise(user);
+        const correctLoose = looseNormalise(correct);
+        if (userLoose === correctLoose) return true;
+
+        // Single-number check (handles "700", "700.00", "700%", "₹700")
         const numericValue = (value) => {
             if (!/^[₹$€]?\s*-?[\d,]+(?:\.\d+)?\s*%?$/.test(value)) return null;
             const number = Number(value.replace(/[^0-9.-]/g, ''));
@@ -765,7 +779,24 @@ const QuizEngine = {
         };
         const userNumber = numericValue(user);
         const correctNumber = numericValue(correct);
-        return userNumber !== null && correctNumber !== null && Math.abs(userNumber - correctNumber) < 0.000001;
+        if (userNumber !== null && correctNumber !== null && Math.abs(userNumber - correctNumber) < 0.000001) {
+            return true;
+        }
+
+        // Pure-number vs Number+Unit check (e.g. "27" vs "27 years", "12.5" vs "12.5 km/h")
+        // Only triggers when at least one side has NO alphabetic unit words, preventing false positives like "27 years" == "27 months".
+        const hasLetters = (s) => /[a-z]/i.test(s);
+        const extractNumbers = (s) => (s.match(/-?\d+(?:\.\d+)?/g) || []).map(Number).filter(Number.isFinite);
+        if (!hasLetters(userLoose) || !hasLetters(correctLoose)) {
+            const uNums = extractNumbers(userLoose);
+            const cNums = extractNumbers(correctLoose);
+            if (uNums.length > 0 && uNums.length === cNums.length &&
+                uNums.every((n, i) => Math.abs(n - cNums[i]) < 0.000001)) {
+                return true;
+            }
+        }
+
+        return false;
     },
 
     getEstimatedTargetTime(questionStr) {

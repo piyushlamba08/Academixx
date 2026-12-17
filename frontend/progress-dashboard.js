@@ -429,8 +429,10 @@ const ProgressDashboard = (() => {
             }
         }
 
+        const chartBuckets = tf === 'all' ? buckets.filter(b => b.label !== 'All Avg') : buckets;
+        const activeBuckets = chartBuckets.filter(b => b.tests > 0);
         const trendSection = byId('analytics-trend-section');
-        if (!buckets.length || activeBuckets.length < 2) {
+        if (!chartBuckets.length || activeBuckets.length < 2) {
             if (trendSection) trendSection.style.display = 'none';
             container.innerHTML = '';
             return;

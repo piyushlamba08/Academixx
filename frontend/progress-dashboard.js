@@ -637,7 +637,7 @@ const ProgressDashboard = (() => {
                     else topicTrendHtml = `<span class="topic-trend-pill neutral">● Steady</span>`;
                 }
 
-                const subjLabel = detectSubjectFromTopic(topic);
+                const subjLabel = detectSubject(topic);
                 const cleanTopicLabel = extractCleanTopic(topic);
 
                 return `

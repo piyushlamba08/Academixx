@@ -583,9 +583,13 @@
                     </div>
                 </div>
 
-                <!-- Single Summary Line -->
-                <div id="analytics-summary-line" class="analytics-summary-line">
-                    Analyzing your performance...
+                <!-- Process Verdict Banner (Improvement / Downgrade Summary) -->
+                <div id="analytics-verdict-banner" class="analytics-verdict-banner verdict-neutral">
+                    <div class="verdict-icon"><i class="ph-bold ph-trend-up"></i></div>
+                    <div class="verdict-text">
+                        <strong id="verdict-title">Performance Summary</strong>
+                        <span id="verdict-subtitle">Analyzing your test accuracy and speed trends...</span>
+                    </div>
                 </div>
 
                 <!-- 4 Clean KPI Cards with Period-over-Period Delta -->
@@ -632,10 +636,18 @@
                     </div>
                 </div>
 
-                <!-- Progress Trajectory -->
-                <div class="analytics-section-box" id="analytics-trend-section">
-                    <div class="sec-head">
-                        <h3><i class="ph-bold ph-chart-line-up"></i> <span id="trend-chart-title">Accuracy Trajectory</span></h3>
+                <!-- Progress & Downgrade Trajectory Chart -->
+                <div class="analytics-section-box">
+                    <div class="sec-head sec-head-flex">
+                        <div>
+                            <h3><i class="ph-bold ph-chart-line-up"></i> <span id="trend-chart-title">Accuracy & Progress Trajectory</span></h3>
+                            <span class="sec-sub" id="trend-chart-sub">Track improvement or downgrade across your selected timeframe</span>
+                        </div>
+                        <div class="trend-legend">
+                            <span class="legend-dot good"></span> ≥75%
+                            <span class="legend-dot mid"></span> 50–74%
+                            <span class="legend-dot bad"></span> &lt;50%
+                        </div>
                     </div>
                     <div id="analytics-trend-chart" class="analytics-trend-chart"></div>
                 </div>

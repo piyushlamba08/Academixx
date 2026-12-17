@@ -63,30 +63,40 @@ const ProgressStore = (() => {
         }
     }
 
+    let inFlightTests = null;
+
     // Get tests directly from Database — SOLE SOURCE OF TRUTH ACROSS ALL BROWSERS
     async function getTests(forceRefresh = false) {
         if (!forceRefresh && cache.tests) return cache.tests;
-        try {
-            const res = await fetch(`${API_BASE}/tests`);
-            if (res.ok) {
-                const remoteTests = await res.json();
-                const canonical = (Array.isArray(remoteTests) ? remoteTests : []).map(t => ({
-                    ...t,
-                    correctCount: Number(t.correctCount) || 0,
-                    wrongCount: Number(t.wrongCount) || 0,
-                    skippedCount: Number(t.skippedCount) || 0,
-                    total: computeTestTotal(t)
-                }));
-                canonical.sort((a, b) => new Date(b.completedAt || 0) - new Date(a.completedAt || 0));
-                cache.tests = canonical;
-                return canonical;
-            } else {
-                console.warn('[ProgressStore] Remote fetch returned status:', res.status);
+        if (!forceRefresh && inFlightTests) return inFlightTests;
+
+        inFlightTests = (async () => {
+            try {
+                const res = await fetch(`${API_BASE}/tests`);
+                if (res.ok) {
+                    const remoteTests = await res.json();
+                    const canonical = (Array.isArray(remoteTests) ? remoteTests : []).map(t => ({
+                        ...t,
+                        correctCount: Number(t.correctCount) || 0,
+                        wrongCount: Number(t.wrongCount) || 0,
+                        skippedCount: Number(t.skippedCount) || 0,
+                        total: computeTestTotal(t)
+                    }));
+                    canonical.sort((a, b) => new Date(b.completedAt || 0) - new Date(a.completedAt || 0));
+                    cache.tests = canonical;
+                    return canonical;
+                } else {
+                    console.warn('[ProgressStore] Remote fetch returned status:', res.status);
+                }
+            } catch (e) {
+                console.warn('[ProgressStore] Remote fetch failed:', e);
+            } finally {
+                inFlightTests = null;
             }
-        } catch (e) {
-            console.warn('[ProgressStore] Remote fetch failed:', e);
-        }
-        return cache.tests || [];
+            return cache.tests || [];
+        })();
+
+        return inFlightTests;
     }
 
     async function deleteTest(id) {

@@ -18,7 +18,7 @@ from fastapi import Depends, FastAPI, File, UploadFile, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 from sqlalchemy import distinct, text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from file_extractor import extract_text_from_file
 from graph import run_mock_pipeline
@@ -376,7 +376,12 @@ def save_test(test_in: TestIn, db: Session = Depends(get_db)):
 
 @app.get("/api/progress/tests", response_model=List[TestOut])
 def get_tests(db: Session = Depends(get_db)):
-    tests = db.query(db_models.Test).order_by(db_models.Test.completed_at.desc()).all()
+    tests = (
+        db.query(db_models.Test)
+        .options(selectinload(db_models.Test.questions))
+        .order_by(db_models.Test.completed_at.desc())
+        .all()
+    )
     return [_serialize_test(t) for t in tests]
 
 

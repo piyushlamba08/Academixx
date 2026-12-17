@@ -458,7 +458,10 @@ const ProgressDashboard = (() => {
     }
 
     async function renderDashboard() {
-        const allTests = await ProgressStore.getTests();
+        const [allTests, streak] = await Promise.all([
+            ProgressStore.getTests(),
+            ProgressStore.getBestStreak()
+        ]);
         // Only include AI Mock Tests and Document Shuffle tests on this page
         const eligibleTests = allTests.filter(isMockTestEligible);
 
@@ -555,7 +558,6 @@ const ProgressDashboard = (() => {
         const cwEl = byId('dash-correct-wrong');
         if (cwEl) cwEl.textContent = `${currentAgg.correct} / ${currentAgg.wrong}`;
 
-        const streak = await ProgressStore.getBestStreak();
         const streakPill = byId('dash-streak-pill');
         if (streakPill) streakPill.textContent = `🔥 Best: ${streak}`;
 

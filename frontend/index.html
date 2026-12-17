@@ -542,9 +542,9 @@
                 <!-- Analytics Filter & Period Bar -->
                 <div class="analytics-filter-bar">
                     <div class="analytics-timeframe-pills" id="analytics-timeframe-pills">
-                        <button type="button" class="tf-pill" data-tf="week" onclick="ProgressDashboard.setTimeframe('week')">By Week</button>
-                        <button type="button" class="tf-pill" data-tf="month" onclick="ProgressDashboard.setTimeframe('month')">By Month</button>
-                        <button type="button" class="tf-pill" data-tf="year" onclick="ProgressDashboard.setTimeframe('year')">By Year</button>
+                        <button type="button" class="tf-pill" data-tf="week" onclick="ProgressDashboard.setTimeframe('week')">Weekly (7d)</button>
+                        <button type="button" class="tf-pill" data-tf="month" onclick="ProgressDashboard.setTimeframe('month')">Monthly</button>
+                        <button type="button" class="tf-pill" data-tf="year" onclick="ProgressDashboard.setTimeframe('year')">Yearly</button>
                         <button type="button" class="tf-pill active" data-tf="all" onclick="ProgressDashboard.setTimeframe('all')">All Time</button>
                     </div>
 
@@ -563,12 +563,12 @@
                         </div>
 
                         <div class="analytics-compare-group" id="analytics-compare-group">
-                            <span class="compare-prefix"><i class="ph-bold ph-git-diff"></i> Compare:</span>
+                            <span class="compare-prefix"><i class="ph-bold ph-git-diff"></i> Compare with:</span>
                             <select id="analytics-compare-mode" class="modern-select analytics-compare-select" onchange="ProgressDashboard.setCompareMode(this.value)">
-                                <option value="prev">vs Previous Period</option>
-                                <option value="overall">vs All-Time Avg</option>
-                                <option value="custom">vs Custom Period</option>
-                                <option value="none">No Comparison</option>
+                                <option value="prev">Previous Period</option>
+                                <option value="overall">All-Time Avg</option>
+                                <option value="custom">Pick Another...</option>
+                                <option value="none">Off</option>
                             </select>
                             <div id="analytics-compare-custom-wrap" class="analytics-compare-custom-wrap" style="display:none;">
                                 <input type="date" id="analytics-compare-date" class="period-native-picker" style="display:none;" onchange="ProgressDashboard.setCompareCustom(this.value)">
@@ -601,7 +601,7 @@
                                 <span class="kpi-val text-purple" id="dash-accuracy">0%</span>
                                 <span class="kpi-delta" id="dash-delta-accuracy"></span>
                             </div>
-                            <span class="kpi-label">Accuracy Rate</span>
+                            <span class="kpi-label">Accuracy</span>
                         </div>
                     </div>
                     <div class="kpi-card">
@@ -611,7 +611,7 @@
                                 <span class="kpi-val text-cyan" id="dash-calc-speed">—</span>
                                 <span class="kpi-delta" id="dash-delta-speed"></span>
                             </div>
-                            <span class="kpi-label">Avg Speed / Q</span>
+                            <span class="kpi-label">Time / Question</span>
                         </div>
                     </div>
                     <div class="kpi-card">
@@ -621,7 +621,7 @@
                                 <span class="kpi-val text-blue" id="dash-tests">0</span>
                                 <span class="kpi-delta" id="dash-delta-tests"></span>
                             </div>
-                            <span class="kpi-label" id="dash-tests-sub">Tests Completed (0 Qs)</span>
+                            <span class="kpi-label" id="dash-tests-sub">Tests Taken (0 Qs)</span>
                         </div>
                     </div>
                     <div class="kpi-card">
@@ -644,9 +644,10 @@
                             <span class="sec-sub" id="trend-chart-sub">Track improvement or downgrade across your selected timeframe</span>
                         </div>
                         <div class="trend-legend">
-                            <span class="legend-dot good"></span> ≥75%
-                            <span class="legend-dot mid"></span> 50–74%
-                            <span class="legend-dot bad"></span> &lt;50%
+                            <span class="legend-dot good"></span> Good (≥75%)
+                            <span class="legend-dot mid"></span> Average (50–74%)
+                            <span class="legend-dot bad"></span> Needs Work (&lt;50%)
+                            <span class="legend-avg-line"></span> <span id="trend-avg-legend">Your Avg</span>
                         </div>
                     </div>
                     <div id="analytics-trend-chart" class="analytics-trend-chart"></div>

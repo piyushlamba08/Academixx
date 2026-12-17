@@ -298,8 +298,19 @@ const ProgressDashboard = (() => {
 
         if (compareGroup) compareGroup.style.display = 'flex';
         if (compareModeEl) {
+            const prevOpt = compareModeEl.querySelector('option[value="prev"]');
             const customOpt = compareModeEl.querySelector('option[value="custom"]');
-            if (customOpt) customOpt.disabled = (analyticsTimeframe === 'all');
+            if (prevOpt) {
+                prevOpt.textContent = analyticsTimeframe === 'week' ? 'Previous 7 Days'
+                    : (analyticsTimeframe === 'month' ? 'Previous Month'
+                    : (analyticsTimeframe === 'year' ? 'Previous Year' : 'Earlier vs Recent'));
+            }
+            if (customOpt) {
+                customOpt.disabled = (analyticsTimeframe === 'all');
+                customOpt.textContent = analyticsTimeframe === 'week' ? 'Pick Another Date...'
+                    : (analyticsTimeframe === 'month' ? 'Pick Another Month...'
+                    : (analyticsTimeframe === 'year' ? 'Pick Another Year...' : 'Pick Another...'));
+            }
             if (analyticsTimeframe === 'all' && analyticsCompareMode === 'custom') {
                 analyticsCompareMode = 'prev';
             }
@@ -321,6 +332,44 @@ const ProgressDashboard = (() => {
             cmpYear.innerHTML = yearOptsHtml;
             cmpYear.value = String(analyticsCompareCursor.getFullYear());
         }
+    }
+
+    let lastChartPoints = [];
+
+    function showChartTooltip(idx) {
+        const p = lastChartPoints[idx];
+        const tt = byId('trend-hover-tooltip');
+        if (!p || !tt || p.tests <= 0) return;
+
+        const tier = p.acc >= 75 ? 'good' : (p.acc >= 50 ? 'mid' : 'bad');
+        const deltaHtml = p.prevAcc !== null && p.prevAcc !== undefined
+            ? (() => {
+                const d = p.acc - p.prevAcc;
+                if (d === 0) return '<div class="tt-delta">Same as previous point</div>';
+                return `<div class="tt-delta ${d > 0 ? 'up' : 'down'}">${d > 0 ? `▲ +${d}%` : `▼ ${d}%`} vs previous point</div>`;
+            })()
+            : '';
+
+        tt.innerHTML = `
+            <div class="tt-head">
+                <span class="tt-title">${escapeHtml(p.label)}</span>
+                <span class="tt-acc ${tier}">${p.acc}%</span>
+            </div>
+            <div class="tt-row"><span>Tests &amp; Questions</span><b>${p.tests} test${p.tests > 1 ? 's' : ''} · ${p.totalQ} Qs</b></div>
+            <div class="tt-row"><span>Correct / Wrong</span><b>${p.correct} ✓ · ${p.wrong} ✗</b></div>
+            <div class="tt-row"><span>Avg Time / Q</span><b>${p.avgSpeed ? `${p.avgSpeed}s` : '—'}</b></div>
+            ${deltaHtml}
+        `;
+        const leftPct = Math.max(14, Math.min(86, (p.x / 680) * 100));
+        const topPct = Math.max(22, Math.min(85, (p.y / 205) * 100));
+        tt.style.left = `${leftPct.toFixed(1)}%`;
+        tt.style.top = `${topPct.toFixed(1)}%`;
+        tt.style.display = 'block';
+    }
+
+    function hideChartTooltip() {
+        const tt = byId('trend-hover-tooltip');
+        if (tt) tt.style.display = 'none';
     }
 
     function renderTrendChart(tf, testsInPeriod, cursor, allTopicTests) {
@@ -345,14 +394,16 @@ const ProgressDashboard = (() => {
                     acc: agg.acc,
                     tests: agg.tests,
                     totalQ: agg.total,
+                    correct: agg.correct,
+                    wrong: agg.wrong,
                     avgSpeed: agg.avgSpeed,
                     highlight: i === 0
                 });
             }
         } else if (tf === 'month') {
             const monthLabel = cursor.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
-            if (titleEl) titleEl.textContent = `Weekly Breakdown (${monthLabel})`;
-            if (subEl) subEl.textContent = 'Week 1 to Week 5 performance summary inside the selected month';
+            if (titleEl) titleEl.textContent = `Weekly Accuracy (${monthLabel})`;
+            if (subEl) subEl.textContent = 'Hover or tap any point to inspect that week';
             const yr = cursor.getFullYear();
             const mo = cursor.getMonth();
             const daysInMonth = new Date(yr, mo + 1, 0).getDate();
@@ -373,12 +424,14 @@ const ProgressDashboard = (() => {
                     acc: agg.acc,
                     tests: agg.tests,
                     totalQ: agg.total,
+                    correct: agg.correct,
+                    wrong: agg.wrong,
                     avgSpeed: agg.avgSpeed
                 };
             });
         } else if (tf === 'year') {
-            if (titleEl) titleEl.textContent = `Month-by-Month Trajectory (${cursor.getFullYear()})`;
-            if (subEl) subEl.textContent = 'Compare accuracy and volume across all 12 months';
+            if (titleEl) titleEl.textContent = `Monthly Accuracy (${cursor.getFullYear()})`;
+            if (subEl) subEl.textContent = 'Hover or tap any month to see full stats';
             const yr = cursor.getFullYear();
             const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
             buckets = months.map((mName, idx) => {
@@ -386,11 +439,11 @@ const ProgressDashboard = (() => {
                 const e = new Date(yr, idx + 1, 0, 23, 59, 59, 999);
                 const mTests = filterByBounds(allTopicTests, s, e);
                 const agg = computeAggregate(mTests);
-                return { label: mName, acc: agg.acc, tests: agg.tests, totalQ: agg.total, avgSpeed: agg.avgSpeed };
+                return { label: mName, acc: agg.acc, tests: agg.tests, totalQ: agg.total, correct: agg.correct, wrong: agg.wrong, avgSpeed: agg.avgSpeed };
             });
         } else {
-            if (titleEl) titleEl.textContent = 'All-Time Average vs Recent Progress';
-            if (subEl) subEl.textContent = 'Overall average compared with your recent sessions and monthly averages';
+            if (titleEl) titleEl.textContent = 'Overall Progress Over Time';
+            if (subEl) subEl.textContent = 'Hover or tap any point to see full breakdown';
             const sorted = [...testsInPeriod].sort((a, b) => new Date(a.completedAt || 0) - new Date(b.completedAt || 0));
             const allAgg = computeAggregate(sorted);
             if (allAgg.tests > 0) {
@@ -399,6 +452,8 @@ const ProgressDashboard = (() => {
                     acc: allAgg.acc,
                     tests: allAgg.tests,
                     totalQ: allAgg.total,
+                    correct: allAgg.correct,
+                    wrong: allAgg.wrong,
                     avgSpeed: allAgg.avgSpeed,
                     highlight: true
                 });
@@ -413,7 +468,7 @@ const ProgressDashboard = (() => {
             const monthVals = Object.values(monthMap);
             monthVals.slice(-6).forEach(g => {
                 const agg = computeAggregate(g.list);
-                buckets.push({ label: g.label, acc: agg.acc, tests: agg.tests, totalQ: agg.total, avgSpeed: agg.avgSpeed });
+                buckets.push({ label: g.label, acc: agg.acc, tests: agg.tests, totalQ: agg.total, correct: agg.correct, wrong: agg.wrong, avgSpeed: agg.avgSpeed });
             });
             if (sorted.length > 0) {
                 const recent5 = sorted.slice(-Math.min(5, sorted.length));
@@ -423,6 +478,8 @@ const ProgressDashboard = (() => {
                     acc: recentAgg.acc,
                     tests: recentAgg.tests,
                     totalQ: recentAgg.total,
+                    correct: recentAgg.correct,
+                    wrong: recentAgg.wrong,
                     avgSpeed: recentAgg.avgSpeed,
                     highlight: true
                 });
@@ -464,6 +521,18 @@ const ProgressDashboard = (() => {
             ? Math.round(activeBuckets.reduce((s, b) => s + b.acc, 0) / activeBuckets.length)
             : 0;
         const avgY = padT + ((100 - avgAcc) / 100) * plotH;
+        const avgLegendEl = byId('trend-avg-legend');
+        if (avgLegendEl) avgLegendEl.textContent = `Your Avg (${avgAcc}%)`;
+
+        // Attach prevAcc to each active point for hover delta
+        let lastSeenAcc = null;
+        pts.forEach(p => {
+            if (p.tests > 0) {
+                p.prevAcc = lastSeenAcc;
+                lastSeenAcc = p.acc;
+            }
+        });
+        lastChartPoints = pts;
 
         const yTicks = [100, 75, 50, 25, 0];
         const gridSvg = yTicks.map(val => {
@@ -474,19 +543,21 @@ const ProgressDashboard = (() => {
             `;
         }).join('');
 
-        const dotsSvg = pts.map(p => {
+        const dotsSvg = pts.map((p, idx) => {
             const labelEl = `<text x="${p.x.toFixed(1)}" y="${H - 10}" text-anchor="middle" class="svg-axis-label ${p.highlight ? 'is-hi' : ''}">${escapeHtml(p.label)}</text>`;
             if (p.y === null) {
                 return `${labelEl}<circle cx="${p.x.toFixed(1)}" cy="${(padT + plotH).toFixed(1)}" r="3" class="svg-dot-empty" />`;
             }
             const color = p.acc >= 75 ? '#10b981' : (p.acc >= 50 ? '#f59e0b' : '#ef4444');
-            const tip = `${p.label}: ${p.acc}% (${p.tests} test${p.tests > 1 ? 's' : ''}, ${p.totalQ} Qs${p.avgSpeed ? `, ${p.avgSpeed}s/Q` : ''})`;
             return `
                 ${labelEl}
                 <g class="svg-point-group">
-                    <title>${escapeHtml(tip)}</title>
                     <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="5.5" fill="${color}" stroke="var(--card-bg)" stroke-width="2" />
                     <text x="${p.x.toFixed(1)}" y="${Math.max(12, p.y - 10).toFixed(1)}" text-anchor="middle" class="svg-val-label">${p.acc}%</text>
+                    <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="16" fill="transparent" class="svg-hit-target"
+                        onmouseenter="ProgressDashboard.showChartTooltip(${idx})"
+                        onmouseleave="ProgressDashboard.hideChartTooltip()"
+                        onclick="ProgressDashboard.showChartTooltip(${idx})" />
                 </g>
             `;
         }).join('');
@@ -518,6 +589,7 @@ const ProgressDashboard = (() => {
         container.innerHTML = `
             <div class="trend-split-layout">
                 <div class="trend-svg-panel">
+                    <div id="trend-hover-tooltip" class="trend-hover-tooltip" style="display:none;"></div>
                     <svg viewBox="0 0 ${W} ${H}" class="trend-svg-chart" preserveAspectRatio="none">
                         <defs>
                             <linearGradient id="trendAreaGrad" x1="0" y1="0" x2="0" y2="1">
@@ -536,29 +608,29 @@ const ProgressDashboard = (() => {
                     <div class="insight-row">
                         <span class="insight-icon good"><i class="ph-bold ph-trophy"></i></span>
                         <div class="insight-body">
-                            <span class="insight-lbl">Peak Performance</span>
+                            <span class="insight-lbl">Best Period</span>
                             <strong class="insight-val">${bestBucket ? `${escapeHtml(bestBucket.label)} (${bestBucket.acc}%)` : '—'}</strong>
                         </div>
                     </div>
                     <div class="insight-row">
                         <span class="insight-icon bad"><i class="ph-bold ph-warning-circle"></i></span>
                         <div class="insight-body">
-                            <span class="insight-lbl">Lowest Period</span>
+                            <span class="insight-lbl">Weakest Period</span>
                             <strong class="insight-val">${worstBucket ? `${escapeHtml(worstBucket.label)} (${worstBucket.acc}%)` : '—'}</strong>
                         </div>
                     </div>
                     <div class="insight-row">
                         <span class="insight-icon info"><i class="ph-bold ph-gauge"></i></span>
                         <div class="insight-body">
-                            <span class="insight-lbl">Speed Trajectory</span>
+                            <span class="insight-lbl">Speed Change</span>
                             <strong class="insight-val">${escapeHtml(speedInsight)}</strong>
                         </div>
                     </div>
                     <div class="insight-row">
                         <span class="insight-icon purple"><i class="ph-bold ph-check-square-offset"></i></span>
                         <div class="insight-body">
-                            <span class="insight-lbl">75%+ Target Hit Rate</span>
-                            <strong class="insight-val">${targetHits}/${testsInPeriod.length} tests (${hitRate}%)</strong>
+                            <span class="insight-lbl">Scored 75%+</span>
+                            <strong class="insight-val">${targetHits} of ${testsInPeriod.length} tests (${hitRate}%)</strong>
                         </div>
                     </div>
                 </div>
@@ -689,17 +761,17 @@ const ProgressDashboard = (() => {
                 if (accDiff > 0) {
                     verdictEl.className = 'analytics-verdict-banner verdict-up';
                     verdictEl.querySelector('.verdict-icon').innerHTML = '<i class="ph-bold ph-trend-up"></i>';
-                    verdictTitle.textContent = `Improving Process (+${accDiff}% Accuracy vs ${compareLabel})`;
+                    verdictTitle.textContent = `Accuracy is ${currentAgg.acc}% (up ${accDiff}% from ${prevAgg.acc}% in ${compareLabel})`;
                     verdictSub.textContent = sideBySide;
                 } else if (accDiff < 0) {
                     verdictEl.className = 'analytics-verdict-banner verdict-down';
                     verdictEl.querySelector('.verdict-icon').innerHTML = '<i class="ph-bold ph-trend-down"></i>';
-                    verdictTitle.textContent = `Accuracy Downgrade (${accDiff}% vs ${compareLabel})`;
+                    verdictTitle.textContent = `Accuracy is ${currentAgg.acc}% (down ${Math.abs(accDiff)}% from ${prevAgg.acc}% in ${compareLabel})`;
                     verdictSub.textContent = sideBySide;
                 } else {
                     verdictEl.className = 'analytics-verdict-banner verdict-neutral';
                     verdictEl.querySelector('.verdict-icon').innerHTML = '<i class="ph-bold ph-equals"></i>';
-                    verdictTitle.textContent = `Steady Performance (${currentAgg.acc}% Accuracy vs ${compareLabel})`;
+                    verdictTitle.textContent = `Accuracy is steady at ${currentAgg.acc}% (same as ${compareLabel})`;
                     verdictSub.textContent = sideBySide;
                 }
             } else {
@@ -734,16 +806,16 @@ const ProgressDashboard = (() => {
                 else if (agg.acc < 75) badgeClass = 'status-mid';
 
                 // Topic internal trend (recent half vs earlier half)
-                let topicTrendHtml = '<span class="topic-trend-pill neutral">● Baseline</span>';
+                let topicTrendHtml = '<span class="topic-trend-pill neutral">1st Attempt</span>';
                 if (tList.length >= 2) {
                     const chrono = [...tList].sort((a, b) => new Date(a.completedAt || 0) - new Date(b.completedAt || 0));
                     const mid = Math.floor(chrono.length / 2);
                     const earlyAcc = computeAggregate(chrono.slice(0, mid)).acc;
                     const lateAcc = computeAggregate(chrono.slice(mid)).acc;
                     const delta = lateAcc - earlyAcc;
-                    if (delta > 0) topicTrendHtml = `<span class="topic-trend-pill up">▲ +${delta}%</span>`;
-                    else if (delta < 0) topicTrendHtml = `<span class="topic-trend-pill down">▼ ${delta}%</span>`;
-                    else topicTrendHtml = `<span class="topic-trend-pill neutral">● Steady</span>`;
+                    if (delta > 0) topicTrendHtml = `<span class="topic-trend-pill up">Improving +${delta}%</span>`;
+                    else if (delta < 0) topicTrendHtml = `<span class="topic-trend-pill down">Dropping ${delta}%</span>`;
+                    else topicTrendHtml = `<span class="topic-trend-pill neutral">Steady</span>`;
                 }
 
                 const subjLabel = detectSubject(topic);
@@ -1421,6 +1493,8 @@ const ProgressDashboard = (() => {
         setCompareCustom,
         setAnalyticsTopic,
         toggleShowAllHistory,
+        showChartTooltip,
+        hideChartTooltip,
         renderNotebook,
         practiceSingleMistake,
         deleteSingleMistake,

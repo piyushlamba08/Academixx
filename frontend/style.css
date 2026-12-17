@@ -1565,6 +1565,7 @@ body.dark-theme .prep-ring-bg-track {
 }
 
 .trend-svg-panel {
+    position: relative;
     background: var(--bg-subtle);
     border: 1px solid var(--border-subtle);
     border-radius: 14px;
@@ -1572,6 +1573,81 @@ body.dark-theme .prep-ring-bg-track {
     display: flex;
     align-items: center;
 }
+
+.legend-avg-line {
+    display: inline-block;
+    width: 16px;
+    height: 0;
+    border-top: 2px dashed rgba(99, 102, 241, 0.75);
+    margin-left: 0.35rem;
+    vertical-align: middle;
+}
+
+.svg-hit-target {
+    cursor: pointer;
+}
+
+.trend-hover-tooltip {
+    position: absolute;
+    z-index: 20;
+    pointer-events: none;
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    border-radius: 12px;
+    padding: 0.65rem 0.85rem;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+    min-width: 175px;
+    font-size: 0.78rem;
+    color: var(--text-primary);
+    transform: translate(-50%, -100%);
+    margin-top: -10px;
+}
+
+.trend-hover-tooltip .tt-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+    margin-bottom: 0.35rem;
+    padding-bottom: 0.3rem;
+    border-bottom: 1px solid var(--border-subtle);
+}
+
+.trend-hover-tooltip .tt-title {
+    font-weight: 800;
+    font-size: 0.82rem;
+}
+
+.trend-hover-tooltip .tt-acc {
+    font-weight: 800;
+    padding: 0.1rem 0.45rem;
+    border-radius: 999px;
+    font-size: 0.74rem;
+}
+
+.tt-acc.good { background: rgba(16, 185, 129, 0.15); color: #10b981; }
+.tt-acc.mid { background: rgba(245, 158, 11, 0.15); color: #f59e0b; }
+.tt-acc.bad { background: rgba(239, 68, 68, 0.15); color: #ef4444; }
+
+.trend-hover-tooltip .tt-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.75rem;
+    color: var(--text-muted);
+    margin-top: 0.2rem;
+}
+
+.trend-hover-tooltip .tt-row b {
+    color: var(--text-primary);
+}
+
+.trend-hover-tooltip .tt-delta {
+    margin-top: 0.3rem;
+    font-weight: 700;
+    font-size: 0.74rem;
+}
+.tt-delta.up { color: #10b981; }
+.tt-delta.down { color: #ef4444; }
 
 .trend-svg-chart {
     width: 100%;

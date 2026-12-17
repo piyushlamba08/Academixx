@@ -85,6 +85,8 @@ const ProgressDashboard = (() => {
     let analyticsTimeframe = 'all'; // 'day' | 'month' | 'year' | 'all'
     let analyticsCursor = new Date();
     let analyticsTopic = 'all';
+    let analyticsCompareMode = 'prev'; // 'prev' | 'overall' | 'custom' | 'none'
+    let analyticsCompareCursor = new Date(Date.now() - 86400000);
 
     function getTestTotalQ(t) {
         return Number(t.total) || (Array.isArray(t.questions) ? t.questions.length : 0) || ((Number(t.correctCount) || 0) + (Number(t.wrongCount) || 0) + (Number(t.skippedCount) || 0)) || 0;
@@ -183,6 +185,13 @@ const ProgressDashboard = (() => {
 
     function setTimeframe(tf) {
         analyticsTimeframe = tf;
+        if (tf === 'day') {
+            analyticsCompareCursor = new Date(analyticsCursor.getFullYear(), analyticsCursor.getMonth(), analyticsCursor.getDate() - 1);
+        } else if (tf === 'month') {
+            analyticsCompareCursor = new Date(analyticsCursor.getFullYear(), analyticsCursor.getMonth() - 1, 1);
+        } else if (tf === 'year') {
+            analyticsCompareCursor = new Date(analyticsCursor.getFullYear() - 1, 0, 1);
+        }
         document.querySelectorAll('#analytics-timeframe-pills .tf-pill').forEach(btn => {
             btn.classList.toggle('active', btn.dataset.tf === tf);
         });
@@ -203,9 +212,115 @@ const ProgressDashboard = (() => {
         renderDashboard();
     }
 
+    function setPeriodFromInput(val) {
+        if (!val) return;
+        if (analyticsTimeframe === 'day') {
+            const [y, m, d] = val.split('-').map(Number);
+            if (y && m && d) analyticsCursor = new Date(y, m - 1, d);
+        } else if (analyticsTimeframe === 'month') {
+            const [y, m] = val.split('-').map(Number);
+            if (y && m) analyticsCursor = new Date(y, m - 1, 1);
+        } else if (analyticsTimeframe === 'year') {
+            const y = Number(val);
+            if (y) analyticsCursor = new Date(y, 0, 1);
+        }
+        renderDashboard();
+    }
+
+    function setCompareMode(mode) {
+        analyticsCompareMode = mode || 'prev';
+        renderDashboard();
+    }
+
+    function setCompareCustom(val) {
+        if (!val) return;
+        if (analyticsTimeframe === 'day') {
+            const [y, m, d] = val.split('-').map(Number);
+            if (y && m && d) analyticsCompareCursor = new Date(y, m - 1, d);
+        } else if (analyticsTimeframe === 'month') {
+            const [y, m] = val.split('-').map(Number);
+            if (y && m) analyticsCompareCursor = new Date(y, m - 1, 1);
+        } else if (analyticsTimeframe === 'year') {
+            const y = Number(val);
+            if (y) analyticsCompareCursor = new Date(y, 0, 1);
+        }
+        renderDashboard();
+    }
+
     function setAnalyticsTopic(topic) {
         analyticsTopic = topic || 'all';
         renderDashboard();
+    }
+
+    function fmtDateInput(d) {
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    function fmtMonthInput(d) {
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    }
+
+    function syncPeriodPickers(eligibleTests) {
+        const periodNav = byId('analytics-period-nav');
+        const dateIn = byId('analytics-date-picker');
+        const monthIn = byId('analytics-month-picker');
+        const yearSel = byId('analytics-year-picker');
+
+        const compareGroup = byId('analytics-compare-group');
+        const compareModeEl = byId('analytics-compare-mode');
+        const customWrap = byId('analytics-compare-custom-wrap');
+        const cmpDate = byId('analytics-compare-date');
+        const cmpMonth = byId('analytics-compare-month');
+        const cmpYear = byId('analytics-compare-year');
+
+        const yearsSet = new Set([new Date().getFullYear(), analyticsCursor.getFullYear(), analyticsCompareCursor.getFullYear()]);
+        eligibleTests.forEach(t => {
+            const y = new Date(t.completedAt || 0).getFullYear();
+            if (Number.isFinite(y) && y > 2000) yearsSet.add(y);
+        });
+        const sortedYears = [...yearsSet].sort((a, b) => b - a);
+        const yearOptsHtml = sortedYears.map(y => `<option value="${y}">${y}</option>`).join('');
+
+        if (periodNav) periodNav.style.display = analyticsTimeframe === 'all' ? 'none' : 'flex';
+        if (dateIn) {
+            dateIn.style.display = analyticsTimeframe === 'day' ? 'inline-block' : 'none';
+            dateIn.value = fmtDateInput(analyticsCursor);
+        }
+        if (monthIn) {
+            monthIn.style.display = analyticsTimeframe === 'month' ? 'inline-block' : 'none';
+            monthIn.value = fmtMonthInput(analyticsCursor);
+        }
+        if (yearSel) {
+            yearSel.style.display = analyticsTimeframe === 'year' ? 'inline-block' : 'none';
+            yearSel.innerHTML = yearOptsHtml;
+            yearSel.value = String(analyticsCursor.getFullYear());
+        }
+
+        if (compareGroup) compareGroup.style.display = 'flex';
+        if (compareModeEl) {
+            const customOpt = compareModeEl.querySelector('option[value="custom"]');
+            if (customOpt) customOpt.disabled = (analyticsTimeframe === 'all');
+            if (analyticsTimeframe === 'all' && analyticsCompareMode === 'custom') {
+                analyticsCompareMode = 'prev';
+            }
+            compareModeEl.value = analyticsCompareMode;
+        }
+
+        const showCustom = analyticsCompareMode === 'custom' && analyticsTimeframe !== 'all';
+        if (customWrap) customWrap.style.display = showCustom ? 'flex' : 'none';
+        if (cmpDate) {
+            cmpDate.style.display = showCustom && analyticsTimeframe === 'day' ? 'inline-block' : 'none';
+            cmpDate.value = fmtDateInput(analyticsCompareCursor);
+        }
+        if (cmpMonth) {
+            cmpMonth.style.display = showCustom && analyticsTimeframe === 'month' ? 'inline-block' : 'none';
+            cmpMonth.value = fmtMonthInput(analyticsCompareCursor);
+        }
+        if (cmpYear) {
+            cmpYear.style.display = showCustom && analyticsTimeframe === 'year' ? 'inline-block' : 'none';
+            cmpYear.innerHTML = yearOptsHtml;
+            cmpYear.value = String(analyticsCompareCursor.getFullYear());
+        }
     }
 
     function renderTrendChart(tf, testsInPeriod, cursor, allTopicTests) {
@@ -361,15 +476,12 @@ const ProgressDashboard = (() => {
             topicSelect.value = analyticsTopic;
         }
 
-        // Sync timeframe pills & period navigator visibility
+        // Sync timeframe pills, native period pickers, and comparison controls
         document.querySelectorAll('#analytics-timeframe-pills .tf-pill').forEach(btn => {
             btn.classList.toggle('active', btn.dataset.tf === analyticsTimeframe);
         });
-        const periodNav = byId('analytics-period-nav');
-        const periodLabel = byId('analytics-period-label');
+        syncPeriodPickers(eligibleTests);
         const bounds = getPeriodBounds(analyticsTimeframe, analyticsCursor);
-        if (periodNav) periodNav.style.display = analyticsTimeframe === 'all' ? 'none' : 'flex';
-        if (periodLabel) periodLabel.textContent = bounds.label;
 
         // Filter by topic first, then by period
         const topicFiltered = analyticsTopic === 'all'
@@ -378,37 +490,57 @@ const ProgressDashboard = (() => {
 
         const tests = filterByBounds(topicFiltered, bounds.start, bounds.end);
 
-        // Previous period comparison (or Earlier Half vs Recent Half for All Time)
+        // Comparison logic based on analyticsCompareMode ('prev' | 'overall' | 'custom' | 'none')
         let currentAgg = computeAggregate(tests);
         let prevAgg = null;
         let compareLabel = bounds.prevLabel;
+        let accDiff = null;
+        let speedDiff = null;
+        let testsDiff = null;
 
-        if (analyticsTimeframe === 'all') {
-            if (topicFiltered.length >= 2) {
-                const chronological = [...topicFiltered].sort((a, b) => new Date(a.completedAt || 0) - new Date(b.completedAt || 0));
-                const mid = Math.floor(chronological.length / 2);
-                const earlierHalf = chronological.slice(0, mid);
-                const recentHalf = chronological.slice(mid);
-                const recentAgg = computeAggregate(recentHalf);
-                prevAgg = computeAggregate(earlierHalf);
-                compareLabel = 'earlier attempts';
-                // Use recentHalf vs earlierHalf for delta in All Time
-                var accDiff = recentAgg.acc - prevAgg.acc;
-                var speedDiff = (recentAgg.avgSpeed > 0 && prevAgg.avgSpeed > 0) ? (recentAgg.avgSpeed - prevAgg.avgSpeed) : null;
-                var testsDiff = null;
-            }
-        } else {
-            const prevTests = filterByBounds(topicFiltered, bounds.prevStart, bounds.prevEnd);
-            if (prevTests.length > 0 && tests.length > 0) {
-                prevAgg = computeAggregate(prevTests);
-                var accDiff = currentAgg.acc - prevAgg.acc;
-                var speedDiff = (currentAgg.avgSpeed > 0 && prevAgg.avgSpeed > 0) ? (currentAgg.avgSpeed - prevAgg.avgSpeed) : null;
-                var testsDiff = currentAgg.tests - prevAgg.tests;
-            } else if (prevTests.length > 0) {
-                prevAgg = computeAggregate(prevTests);
-                var accDiff = null;
-                var speedDiff = null;
-                var testsDiff = currentAgg.tests - prevAgg.tests;
+        if (analyticsCompareMode !== 'none') {
+            if (analyticsCompareMode === 'overall') {
+                if (topicFiltered.length > 0 && tests.length > 0) {
+                    prevAgg = computeAggregate(topicFiltered);
+                    compareLabel = 'All-Time Avg';
+                    accDiff = currentAgg.acc - prevAgg.acc;
+                    speedDiff = (currentAgg.avgSpeed > 0 && prevAgg.avgSpeed > 0) ? (currentAgg.avgSpeed - prevAgg.avgSpeed) : null;
+                }
+            } else if (analyticsCompareMode === 'custom' && analyticsTimeframe !== 'all') {
+                const cmpBounds = getPeriodBounds(analyticsTimeframe, analyticsCompareCursor);
+                const cmpTests = filterByBounds(topicFiltered, cmpBounds.start, cmpBounds.end);
+                compareLabel = cmpBounds.label;
+                if (cmpTests.length > 0 && tests.length > 0) {
+                    prevAgg = computeAggregate(cmpTests);
+                    accDiff = currentAgg.acc - prevAgg.acc;
+                    speedDiff = (currentAgg.avgSpeed > 0 && prevAgg.avgSpeed > 0) ? (currentAgg.avgSpeed - prevAgg.avgSpeed) : null;
+                    testsDiff = currentAgg.tests - prevAgg.tests;
+                } else {
+                    testsDiff = currentAgg.tests - cmpTests.length;
+                }
+            } else if (analyticsTimeframe === 'all') {
+                if (topicFiltered.length >= 2) {
+                    const chronological = [...topicFiltered].sort((a, b) => new Date(a.completedAt || 0) - new Date(b.completedAt || 0));
+                    const mid = Math.floor(chronological.length / 2);
+                    const earlierHalf = chronological.slice(0, mid);
+                    const recentHalf = chronological.slice(mid);
+                    const recentAgg = computeAggregate(recentHalf);
+                    prevAgg = computeAggregate(earlierHalf);
+                    compareLabel = 'earlier attempts';
+                    accDiff = recentAgg.acc - prevAgg.acc;
+                    speedDiff = (recentAgg.avgSpeed > 0 && prevAgg.avgSpeed > 0) ? (recentAgg.avgSpeed - prevAgg.avgSpeed) : null;
+                }
+            } else {
+                const prevTests = filterByBounds(topicFiltered, bounds.prevStart, bounds.prevEnd);
+                if (prevTests.length > 0 && tests.length > 0) {
+                    prevAgg = computeAggregate(prevTests);
+                    accDiff = currentAgg.acc - prevAgg.acc;
+                    speedDiff = (currentAgg.avgSpeed > 0 && prevAgg.avgSpeed > 0) ? (currentAgg.avgSpeed - prevAgg.avgSpeed) : null;
+                    testsDiff = currentAgg.tests - prevAgg.tests;
+                } else if (prevTests.length > 0) {
+                    prevAgg = computeAggregate(prevTests);
+                    testsDiff = currentAgg.tests - prevAgg.tests;
+                }
             }
         }
 
@@ -425,9 +557,9 @@ const ProgressDashboard = (() => {
         const streakPill = byId('dash-streak-pill');
         if (streakPill) streakPill.textContent = `🔥 Best: ${streak}`;
 
-        formatDeltaBadge(byId('dash-delta-accuracy'), typeof accDiff !== 'undefined' ? accDiff : null, '%', true, 'Steady');
-        formatDeltaBadge(byId('dash-delta-speed'), typeof speedDiff !== 'undefined' ? speedDiff : null, 's', false, 'Same speed');
-        formatDeltaBadge(byId('dash-delta-tests'), typeof testsDiff !== 'undefined' ? testsDiff : null, ' tests', true, 'Same');
+        formatDeltaBadge(byId('dash-delta-accuracy'), accDiff, '%', true, 'Steady');
+        formatDeltaBadge(byId('dash-delta-speed'), speedDiff, 's', false, 'Same speed');
+        formatDeltaBadge(byId('dash-delta-tests'), testsDiff, ' tests', true, 'Same');
 
         // Update Process Verdict Banner
         const verdictEl = byId('analytics-verdict-banner');
@@ -438,31 +570,32 @@ const ProgressDashboard = (() => {
                 verdictEl.className = 'analytics-verdict-banner verdict-neutral';
                 verdictEl.querySelector('.verdict-icon').innerHTML = '<i class="ph-bold ph-calendar-blank"></i>';
                 verdictTitle.textContent = `No Tests Logged for ${bounds.label}`;
-                verdictSub.textContent = 'Use the < / > arrows above or switch to All Time to inspect your progress.';
-            } else if (typeof accDiff !== 'undefined' && accDiff !== null) {
+                verdictSub.textContent = 'Pick another date/month/year above or switch to All Time to inspect your progress.';
+            } else if (accDiff !== null && prevAgg) {
+                const sideBySide = `${bounds.label}: ${currentAgg.acc}% (${currentAgg.avgSpeed || 0}s/Q) vs ${compareLabel}: ${prevAgg.acc}% (${prevAgg.avgSpeed || 0}s/Q)`;
                 if (accDiff > 0) {
                     verdictEl.className = 'analytics-verdict-banner verdict-up';
                     verdictEl.querySelector('.verdict-icon').innerHTML = '<i class="ph-bold ph-trend-up"></i>';
                     verdictTitle.textContent = `Improving Process (+${accDiff}% Accuracy vs ${compareLabel})`;
-                    const speedNote = speedDiff !== null ? (speedDiff < 0 ? ` and ${Math.abs(speedDiff)}s faster per question` : (speedDiff > 0 ? `, though ${speedDiff}s slower per question` : '')) : '';
-                    verdictSub.textContent = `Your accuracy rose to ${currentAgg.acc}% across ${currentAgg.tests} test(s)${speedNote}.`;
+                    verdictSub.textContent = sideBySide;
                 } else if (accDiff < 0) {
                     verdictEl.className = 'analytics-verdict-banner verdict-down';
                     verdictEl.querySelector('.verdict-icon').innerHTML = '<i class="ph-bold ph-trend-down"></i>';
                     verdictTitle.textContent = `Accuracy Downgrade (${accDiff}% vs ${compareLabel})`;
-                    const speedNote = speedDiff !== null && speedDiff > 0 ? ` and ${speedDiff}s slower per question` : '';
-                    verdictSub.textContent = `Accuracy dipped to ${currentAgg.acc}%${speedNote}. Review your weak topics in Mistake Notebook.`;
+                    verdictSub.textContent = sideBySide;
                 } else {
                     verdictEl.className = 'analytics-verdict-banner verdict-neutral';
                     verdictEl.querySelector('.verdict-icon').innerHTML = '<i class="ph-bold ph-equals"></i>';
-                    verdictTitle.textContent = `Steady Performance (${currentAgg.acc}% Accuracy)`;
-                    verdictSub.textContent = `Consistent with ${compareLabel} across ${currentAgg.tests} test(s) (${currentAgg.total} Qs).`;
+                    verdictTitle.textContent = `Steady Performance (${currentAgg.acc}% Accuracy vs ${compareLabel})`;
+                    verdictSub.textContent = sideBySide;
                 }
             } else {
                 verdictEl.className = 'analytics-verdict-banner verdict-neutral';
                 verdictEl.querySelector('.verdict-icon').innerHTML = '<i class="ph-bold ph-chart-line-up"></i>';
                 verdictTitle.textContent = `${bounds.label}: ${currentAgg.acc}% Accuracy across ${currentAgg.tests} Test(s)`;
-                verdictSub.textContent = `Log tests across multiple ${analyticsTimeframe === 'all' ? 'sessions' : analyticsTimeframe + 's'} to unlock period-over-period improvement tracking.`;
+                verdictSub.textContent = analyticsCompareMode === 'none'
+                    ? `${currentAgg.total} Qs completed (${currentAgg.avgSpeed ? `${currentAgg.avgSpeed}s/Q avg` : 'speed tracked'}).`
+                    : `No tests found in ${compareLabel} to compare against.`;
             }
         }
 
@@ -1152,6 +1285,9 @@ const ProgressDashboard = (() => {
         setTimeframe,
         shiftPeriod,
         resetPeriod,
+        setPeriodFromInput,
+        setCompareMode,
+        setCompareCustom,
         setAnalyticsTopic,
         renderNotebook,
         practiceSingleMistake,

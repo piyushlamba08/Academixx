@@ -1358,9 +1358,58 @@ body.dark-theme .prep-ring-bg-track {
 }
 
 .analytics-topic-select {
-    min-width: 170px;
+    min-width: 165px;
     font-size: 0.84rem;
     padding: 0.45rem 0.85rem;
+}
+
+.period-native-picker {
+    border: none;
+    background: var(--card-bg);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: 0.82rem;
+    font-weight: 700;
+    padding: 0.3rem 0.55rem;
+    border-radius: 7px;
+    cursor: pointer;
+    outline: none;
+}
+
+.analytics-compare-group {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+    padding: 0.25rem 0.55rem;
+}
+
+.compare-prefix {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+
+.analytics-compare-select {
+    border: none;
+    background: var(--card-bg);
+    color: var(--text-primary);
+    font-size: 0.8rem;
+    font-weight: 700;
+    padding: 0.32rem 0.65rem;
+    border-radius: 7px;
+}
+
+.analytics-compare-custom-wrap {
+    display: flex;
+    align-items: center;
 }
 
 .analytics-verdict-banner {

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Academix — Smart Mock Test & Quant Mastery</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⚡</text></svg>">
-    <link rel="stylesheet" href="style.css?v=9">
+    <link rel="stylesheet" href="style.css?v=10">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Outfit:wght@500;600;700;800&family=IBM+Plex+Mono:wght@500;600;700&display=swap" rel="stylesheet">
@@ -553,11 +553,28 @@
                             <button type="button" class="period-nav-btn" title="Previous period" onclick="ProgressDashboard.shiftPeriod(-1)">
                                 <i class="ph-bold ph-caret-left"></i>
                             </button>
-                            <span class="period-nav-label" id="analytics-period-label">Today</span>
+                            <input type="date" id="analytics-date-picker" class="period-native-picker" style="display:none;" onchange="ProgressDashboard.setPeriodFromInput(this.value)">
+                            <input type="month" id="analytics-month-picker" class="period-native-picker" style="display:none;" onchange="ProgressDashboard.setPeriodFromInput(this.value)">
+                            <select id="analytics-year-picker" class="period-native-picker" style="display:none;" onchange="ProgressDashboard.setPeriodFromInput(this.value)"></select>
                             <button type="button" class="period-nav-btn" title="Next period" onclick="ProgressDashboard.shiftPeriod(1)">
                                 <i class="ph-bold ph-caret-right"></i>
                             </button>
                             <button type="button" class="period-today-btn" id="analytics-current-btn" onclick="ProgressDashboard.resetPeriod()">Current</button>
+                        </div>
+
+                        <div class="analytics-compare-group" id="analytics-compare-group">
+                            <span class="compare-prefix"><i class="ph-bold ph-git-diff"></i> Compare:</span>
+                            <select id="analytics-compare-mode" class="modern-select analytics-compare-select" onchange="ProgressDashboard.setCompareMode(this.value)">
+                                <option value="prev">vs Previous Period</option>
+                                <option value="overall">vs All-Time Avg</option>
+                                <option value="custom">vs Custom Period</option>
+                                <option value="none">No Comparison</option>
+                            </select>
+                            <div id="analytics-compare-custom-wrap" class="analytics-compare-custom-wrap" style="display:none;">
+                                <input type="date" id="analytics-compare-date" class="period-native-picker" style="display:none;" onchange="ProgressDashboard.setCompareCustom(this.value)">
+                                <input type="month" id="analytics-compare-month" class="period-native-picker" style="display:none;" onchange="ProgressDashboard.setCompareCustom(this.value)">
+                                <select id="analytics-compare-year" class="period-native-picker" style="display:none;" onchange="ProgressDashboard.setCompareCustom(this.value)"></select>
+                            </div>
                         </div>
 
                         <select id="analytics-topic-filter" class="modern-select analytics-topic-select" onchange="ProgressDashboard.setAnalyticsTopic(this.value)">
@@ -1761,7 +1778,7 @@
     <script src="random-math.js?v=8"></script>
     <script src="pdf-mock.js?v=8"></script>
     <script src="doc-shuffle.js?v=8"></script>
-    <script src="progress-dashboard.js?v=9"></script>
+    <script src="progress-dashboard.js?v=10"></script></script>
     <script src="calc-analytics.js?v=8"></script>
     <script src="syllabus-data.js?v=8"></script>
     <script src="syllabus-manager.js?v=8"></script>

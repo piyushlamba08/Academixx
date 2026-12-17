@@ -87,6 +87,7 @@ const ProgressDashboard = (() => {
     let analyticsTopic = 'all';
     let analyticsCompareMode = 'prev'; // 'prev' | 'overall' | 'custom' | 'none'
     let analyticsCompareCursor = new Date(Date.now() - 86400000);
+    let showAllTestHistory = false;
 
     function getTestTotalQ(t) {
         return Number(t.total) || (Array.isArray(t.questions) ? t.questions.length : 0) || ((Number(t.correctCount) || 0) + (Number(t.wrongCount) || 0) + (Number(t.skippedCount) || 0)) || 0;
@@ -448,6 +449,7 @@ const ProgressDashboard = (() => {
                                 <div class="trend-bar-fill bar-${tier}" style="height: ${heightPct}%;"></div>
                             </div>
                             <span class="trend-bar-lbl">${escapeHtml(b.label)}</span>
+                            <span class="trend-bar-sub">${hasData ? `${b.tests}T${b.avgSpeed ? ` · ${b.avgSpeed}s` : ''}` : ''}</span>
                         </div>
                     `;
                 }).join('')}
@@ -633,12 +635,15 @@ const ProgressDashboard = (() => {
                     else topicTrendHtml = `<span class="topic-trend-pill neutral">● Steady</span>`;
                 }
 
+                const subjLabel = detectSubjectFromTopic(topic);
+                const cleanTopicLabel = extractCleanTopic(topic);
+
                 return `
                 <div class="modern-topic-card">
                     <div class="topic-card-header">
                         <div class="topic-title-box">
-                            <span class="topic-tag-pill">${escapeHtml(topic)}</span>
-                            <h4>${escapeHtml(topic)}</h4>
+                            <span class="topic-tag-pill">${escapeHtml(subjLabel)}</span>
+                            <h4>${escapeHtml(cleanTopicLabel)}</h4>
                         </div>
                         <div class="topic-badges-col">
                             <span class="topic-acc-badge ${badgeClass}">${agg.acc}%</span>
@@ -656,12 +661,13 @@ const ProgressDashboard = (() => {
             }).join('');
         }
 
-        // Render Filtered Test History
+        // Render Filtered Test History (show latest 6 with Show All toggle)
         const historyEl = byId('test-history');
         if (!tests.length) {
             historyEl.innerHTML = `<div class="trend-empty-state">No test attempts logged for ${escapeHtml(bounds.label)}.</div>`;
         } else {
-            historyEl.innerHTML = tests.map(t => {
+            const visibleHistory = showAllTestHistory ? tests : tests.slice(0, 6);
+            const cardsHtml = visibleHistory.map(t => {
                 const totalQ = getTestTotalQ(t);
                 const correct = Number(t.correctCount) || 0;
                 const acc = totalQ > 0 ? Math.min(100, Math.round((correct / totalQ) * 100)) : 0;
@@ -699,7 +705,21 @@ const ProgressDashboard = (() => {
                     </div>
                 </div>`;
             }).join('');
+
+            const toggleBtnHtml = tests.length > 6 ? `
+                <div class="history-show-more-wrap">
+                    <button type="button" class="history-show-more-btn" onclick="ProgressDashboard.toggleShowAllHistory()">
+                        ${showAllTestHistory ? 'Show Latest 6' : `Show All ${tests.length} Attempts`}
+                    </button>
+                </div>` : '';
+
+            historyEl.innerHTML = cardsHtml + toggleBtnHtml;
         }
+    }
+
+    function toggleShowAllHistory() {
+        showAllTestHistory = !showAllTestHistory;
+        renderDashboard();
     }
 
     async function deleteSingleTest(id) {
@@ -1289,6 +1309,7 @@ const ProgressDashboard = (() => {
         setCompareMode,
         setCompareCustom,
         setAnalyticsTopic,
+        toggleShowAllHistory,
         renderNotebook,
         practiceSingleMistake,
         deleteSingleMistake,

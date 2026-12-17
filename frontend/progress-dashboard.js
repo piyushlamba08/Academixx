@@ -429,18 +429,17 @@ const ProgressDashboard = (() => {
             }
         }
 
-        if (!buckets.length || buckets.every(b => b.tests === 0)) {
-            container.innerHTML = `<div class="trend-empty-state"><i class="ph-bold ph-chart-bar"></i> No test activity in this period to plot.</div>`;
+        const trendSection = byId('analytics-trend-section');
+        if (!buckets.length || activeBuckets.length < 2) {
+            if (trendSection) trendSection.style.display = 'none';
+            container.innerHTML = '';
             return;
         }
+        if (trendSection) trendSection.style.display = 'block';
 
-        // For All Time, plot chronological sessions/months (without duplicating summary bars inside the curve)
-        const chartBuckets = tf === 'all' ? buckets.filter(b => b.label !== 'All Avg') : buckets;
-        const activeBuckets = chartBuckets.filter(b => b.tests > 0);
-
-        // Build full-width responsive SVG Line + Area Chart
-        const W = 680, H = 205;
-        const padL = 38, padR = 22, padT = 22, padB = 34;
+        // Single clean SVG line chart (full width, no cluttered insight panel)
+        const W = 820, H = 175;
+        const padL = 38, padR = 24, padT = 20, padB = 28;
         const plotW = W - padL - padR;
         const plotH = H - padT - padB;
         const n = chartBuckets.length;
@@ -452,18 +451,8 @@ const ProgressDashboard = (() => {
         });
 
         const validPts = pts.filter(p => p.y !== null);
-        let linePath = '';
-        let areaPath = '';
-        if (validPts.length >= 2) {
-            linePath = validPts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
-            areaPath = `${linePath} L ${validPts[validPts.length - 1].x.toFixed(1)} ${(padT + plotH).toFixed(1)} L ${validPts[0].x.toFixed(1)} ${(padT + plotH).toFixed(1)} Z`;
-        }
-
-        // Reference average line
-        const avgAcc = activeBuckets.length
-            ? Math.round(activeBuckets.reduce((s, b) => s + b.acc, 0) / activeBuckets.length)
-            : 0;
-        const avgY = padT + ((100 - avgAcc) / 100) * plotH;
+        const linePath = validPts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+        const areaPath = `${linePath} L ${validPts[validPts.length - 1].x.toFixed(1)} ${(padT + plotH).toFixed(1)} L ${validPts[0].x.toFixed(1)} ${(padT + plotH).toFixed(1)} Z`;
 
         const yTicks = [100, 75, 50, 25, 0];
         const gridSvg = yTicks.map(val => {
@@ -475,95 +464,49 @@ const ProgressDashboard = (() => {
         }).join('');
 
         const dotsSvg = pts.map(p => {
-            const labelEl = `<text x="${p.x.toFixed(1)}" y="${H - 10}" text-anchor="middle" class="svg-axis-label ${p.highlight ? 'is-hi' : ''}">${escapeHtml(p.label)}</text>`;
-            if (p.y === null) {
-                return `${labelEl}<circle cx="${p.x.toFixed(1)}" cy="${(padT + plotH).toFixed(1)}" r="3" class="svg-dot-empty" />`;
-            }
+            const labelEl = `<text x="${p.x.toFixed(1)}" y="${H - 8}" text-anchor="middle" class="svg-axis-label ${p.highlight ? 'is-hi' : ''}">${escapeHtml(p.label)}</text>`;
+            if (p.y === null) return labelEl;
             const color = p.acc >= 75 ? '#10b981' : (p.acc >= 50 ? '#f59e0b' : '#ef4444');
             const tip = `${p.label}: ${p.acc}% (${p.tests} test${p.tests > 1 ? 's' : ''}, ${p.totalQ} Qs${p.avgSpeed ? `, ${p.avgSpeed}s/Q` : ''})`;
             return `
                 ${labelEl}
                 <g class="svg-point-group">
                     <title>${escapeHtml(tip)}</title>
-                    <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="5.5" fill="${color}" stroke="var(--card-bg)" stroke-width="2" />
+                    <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="5" fill="${color}" stroke="var(--card-bg)" stroke-width="2" />
                     <text x="${p.x.toFixed(1)}" y="${Math.max(12, p.y - 10).toFixed(1)}" text-anchor="middle" class="svg-val-label">${p.acc}%</text>
                 </g>
             `;
         }).join('');
 
-        // Compute Right-Side Key Insights
-        const sortedByAcc = [...activeBuckets].sort((a, b) => b.acc - a.acc);
-        const bestBucket = sortedByAcc[0];
-        const worstBucket = sortedByAcc[sortedByAcc.length - 1];
-
-        const speedBuckets = activeBuckets.filter(b => b.avgSpeed > 0);
-        let speedInsight = 'No timing data yet';
-        if (speedBuckets.length >= 2) {
-            const firstS = speedBuckets[0].avgSpeed;
-            const lastS = speedBuckets[speedBuckets.length - 1].avgSpeed;
-            const sDiff = lastS - firstS;
-            speedInsight = sDiff < 0
-                ? `${firstS}s → ${lastS}s (${Math.abs(sDiff)}s faster/Q)`
-                : (sDiff > 0 ? `${firstS}s → ${lastS}s (+${sDiff}s slower/Q)` : `Steady at ${lastS}s/Q`);
-        } else if (speedBuckets.length === 1) {
-            speedInsight = `Avg ${speedBuckets[0].avgSpeed}s per question`;
-        }
-
-        const targetHits = testsInPeriod.filter(t => {
-            const tq = getTestTotalQ(t);
-            return tq > 0 && ((Number(t.correctCount) || 0) / tq) >= 0.75;
-        }).length;
-        const hitRate = testsInPeriod.length ? Math.round((targetHits / testsInPeriod.length) * 100) : 0;
-
         container.innerHTML = `
-            <div class="trend-split-layout">
-                <div class="trend-svg-panel">
-                    <svg viewBox="0 0 ${W} ${H}" class="trend-svg-chart" preserveAspectRatio="none">
-                        <defs>
-                            <linearGradient id="trendAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="0%" stop-color="#6366f1" stop-opacity="0.32" />
-                                <stop offset="100%" stop-color="#6366f1" stop-opacity="0.02" />
-                            </linearGradient>
-                        </defs>
-                        ${gridSvg}
-                        ${activeBuckets.length ? `<line x1="${padL}" y1="${avgY.toFixed(1)}" x2="${W - padR}" y2="${avgY.toFixed(1)}" class="svg-avg-line" />` : ''}
-                        ${areaPath ? `<path d="${areaPath}" fill="url(#trendAreaGrad)" />` : ''}
-                        ${linePath ? `<path d="${linePath}" fill="none" stroke="#6366f1" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round" />` : ''}
-                        ${dotsSvg}
-                    </svg>
-                </div>
-                <div class="trend-insights-panel">
-                    <div class="insight-row">
-                        <span class="insight-icon good"><i class="ph-bold ph-trophy"></i></span>
-                        <div class="insight-body">
-                            <span class="insight-lbl">Peak Performance</span>
-                            <strong class="insight-val">${bestBucket ? `${escapeHtml(bestBucket.label)} (${bestBucket.acc}%)` : '—'}</strong>
-                        </div>
-                    </div>
-                    <div class="insight-row">
-                        <span class="insight-icon bad"><i class="ph-bold ph-warning-circle"></i></span>
-                        <div class="insight-body">
-                            <span class="insight-lbl">Lowest Period</span>
-                            <strong class="insight-val">${worstBucket ? `${escapeHtml(worstBucket.label)} (${worstBucket.acc}%)` : '—'}</strong>
-                        </div>
-                    </div>
-                    <div class="insight-row">
-                        <span class="insight-icon info"><i class="ph-bold ph-gauge"></i></span>
-                        <div class="insight-body">
-                            <span class="insight-lbl">Speed Trajectory</span>
-                            <strong class="insight-val">${escapeHtml(speedInsight)}</strong>
-                        </div>
-                    </div>
-                    <div class="insight-row">
-                        <span class="insight-icon purple"><i class="ph-bold ph-check-square-offset"></i></span>
-                        <div class="insight-body">
-                            <span class="insight-lbl">75%+ Target Hit Rate</span>
-                            <strong class="insight-val">${targetHits}/${testsInPeriod.length} tests (${hitRate}%)</strong>
-                        </div>
-                    </div>
-                </div>
-            </div>
+            <svg viewBox="0 0 ${W} ${H}" class="trend-svg-chart clean-single-line" preserveAspectRatio="none">
+                <defs>
+                    <linearGradient id="trendAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#6366f1" stop-opacity="0.22" />
+                        <stop offset="100%" stop-color="#6366f1" stop-opacity="0.01" />
+                    </linearGradient>
+                </defs>
+                ${gridSvg}
+                <path d="${areaPath}" fill="url(#trendAreaGrad)" />
+                <path d="${linePath}" fill="none" stroke="#6366f1" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+                ${dotsSvg}
+            </svg>
         `;
+    }
+
+    function normalizeTopicInfo(rawTopic = '') {
+        let clean = extractCleanTopic(rawTopic || 'General');
+        clean = clean
+            .replace(/\s+and\s+/gi, ' & ')
+            .replace(/\s*=\s*/g, ' - ')
+            .replace(/\s*-\s*/g, ' - ')
+            .replace(/\s+/g, ' ')
+            .trim();
+        if (!clean) clean = 'General';
+        return {
+            key: clean.toLowerCase(),
+            label: clean
+        };
     }
 
     async function renderDashboard() {
@@ -578,13 +521,18 @@ const ProgressDashboard = (() => {
         byId('dashboard-content').style.display = eligibleTests.length ? 'block' : 'none';
         if (!eligibleTests.length) return;
 
-        // Populate Topic Filter Dropdown dynamically
+        // Populate Topic Filter Dropdown dynamically using merged/normalized topics
         const topicSelect = byId('analytics-topic-filter');
-        const uniqueTopics = [...new Set(eligibleTests.map(t => t.topic || 'General'))].sort();
+        const topicOptionMap = {};
+        eligibleTests.forEach(t => {
+            const info = normalizeTopicInfo(t.topic || 'General');
+            if (!topicOptionMap[info.key]) topicOptionMap[info.key] = info.label;
+        });
+        const sortedTopicEntries = Object.entries(topicOptionMap).sort((a, b) => a[1].localeCompare(b[1]));
         if (topicSelect) {
             topicSelect.innerHTML = `<option value="all">All Topics (${eligibleTests.length})</option>` +
-                uniqueTopics.map(top => `<option value="${escapeHtml(top)}">${escapeHtml(top)}</option>`).join('');
-            if (analyticsTopic !== 'all' && !uniqueTopics.includes(analyticsTopic)) {
+                sortedTopicEntries.map(([k, lbl]) => `<option value="${escapeHtml(k)}">${escapeHtml(lbl)}</option>`).join('');
+            if (analyticsTopic !== 'all' && !topicOptionMap[analyticsTopic]) {
                 analyticsTopic = 'all';
             }
             topicSelect.value = analyticsTopic;
@@ -597,10 +545,10 @@ const ProgressDashboard = (() => {
         syncPeriodPickers(eligibleTests);
         const bounds = getPeriodBounds(analyticsTimeframe, analyticsCursor);
 
-        // Filter by topic first, then by period
+        // Filter by normalized topic first, then by period
         const topicFiltered = analyticsTopic === 'all'
             ? eligibleTests
-            : eligibleTests.filter(t => (t.topic || 'General') === analyticsTopic);
+            : eligibleTests.filter(t => normalizeTopicInfo(t.topic || 'General').key === analyticsTopic);
 
         const tests = filterByBounds(topicFiltered, bounds.start, bounds.end);
 
@@ -674,115 +622,83 @@ const ProgressDashboard = (() => {
         formatDeltaBadge(byId('dash-delta-speed'), speedDiff, 's', false, 'Same speed');
         formatDeltaBadge(byId('dash-delta-tests'), testsDiff, ' tests', true, 'Same');
 
-        // Update Process Verdict Banner
-        const verdictEl = byId('analytics-verdict-banner');
-        const verdictTitle = byId('verdict-title');
-        const verdictSub = byId('verdict-subtitle');
-        if (verdictEl && verdictTitle && verdictSub) {
+        // Group normalized topics first so summary line & topic cards share exact weakest-topic insights
+        const topicsMap = {};
+        tests.forEach(t => {
+            const info = normalizeTopicInfo(t.topic || 'General');
+            if (!topicsMap[info.key]) topicsMap[info.key] = { label: info.label, list: [] };
+            topicsMap[info.key].list.push(t);
+        });
+        const topicEntries = Object.values(topicsMap).map(group => ({
+            label: group.label,
+            list: group.list,
+            agg: computeAggregate(group.list)
+        }));
+        const weakestTopics = [...topicEntries]
+            .sort((a, b) => a.agg.acc - b.agg.acc)
+            .slice(0, 2)
+            .filter(t => t.agg.acc < 80);
+
+        // Single crisp Summary Line at the top
+        const summaryLineEl = byId('analytics-summary-line');
+        if (summaryLineEl) {
             if (!tests.length) {
-                verdictEl.className = 'analytics-verdict-banner verdict-neutral';
-                verdictEl.querySelector('.verdict-icon').innerHTML = '<i class="ph-bold ph-calendar-blank"></i>';
-                verdictTitle.textContent = `No Tests Logged for ${bounds.label}`;
-                verdictSub.textContent = 'Pick another date/month/year above or switch to All Time to inspect your progress.';
-            } else if (accDiff !== null && prevAgg) {
-                const sideBySide = `${bounds.label}: ${currentAgg.acc}% (${currentAgg.avgSpeed || 0}s/Q) vs ${compareLabel}: ${prevAgg.acc}% (${prevAgg.avgSpeed || 0}s/Q)`;
-                if (accDiff > 0) {
-                    verdictEl.className = 'analytics-verdict-banner verdict-up';
-                    verdictEl.querySelector('.verdict-icon').innerHTML = '<i class="ph-bold ph-trend-up"></i>';
-                    verdictTitle.textContent = `Improving Process (+${accDiff}% Accuracy vs ${compareLabel})`;
-                    verdictSub.textContent = sideBySide;
-                } else if (accDiff < 0) {
-                    verdictEl.className = 'analytics-verdict-banner verdict-down';
-                    verdictEl.querySelector('.verdict-icon').innerHTML = '<i class="ph-bold ph-trend-down"></i>';
-                    verdictTitle.textContent = `Accuracy Downgrade (${accDiff}% vs ${compareLabel})`;
-                    verdictSub.textContent = sideBySide;
-                } else {
-                    verdictEl.className = 'analytics-verdict-banner verdict-neutral';
-                    verdictEl.querySelector('.verdict-icon').innerHTML = '<i class="ph-bold ph-equals"></i>';
-                    verdictTitle.textContent = `Steady Performance (${currentAgg.acc}% Accuracy vs ${compareLabel})`;
-                    verdictSub.textContent = sideBySide;
-                }
+                summaryLineEl.innerHTML = `No tests logged for <strong>${escapeHtml(bounds.label)}</strong>. Switch period or select All Time.`;
             } else {
-                verdictEl.className = 'analytics-verdict-banner verdict-neutral';
-                verdictEl.querySelector('.verdict-icon').innerHTML = '<i class="ph-bold ph-chart-line-up"></i>';
-                verdictTitle.textContent = `${bounds.label}: ${currentAgg.acc}% Accuracy across ${currentAgg.tests} Test(s)`;
-                verdictSub.textContent = analyticsCompareMode === 'none'
-                    ? `${currentAgg.total} Qs completed (${currentAgg.avgSpeed ? `${currentAgg.avgSpeed}s/Q avg` : 'speed tracked'}).`
-                    : `No tests found in ${compareLabel} to compare against.`;
+                const deltaStr = accDiff !== null ? ` (${accDiff > 0 ? `+${accDiff}%` : `${accDiff}%`})` : '';
+                let weakStr = '';
+                if (weakestTopics.length === 1) {
+                    weakStr = ` <strong>${escapeHtml(weakestTopics[0].label)}</strong> (${weakestTopics[0].agg.acc}%) is the weakest topic.`;
+                } else if (weakestTopics.length >= 2) {
+                    weakStr = ` <strong>${escapeHtml(weakestTopics[0].label)}</strong> and <strong>${escapeHtml(weakestTopics[1].label)}</strong> are the weakest topics.`;
+                } else {
+                    weakStr = ` Strong performance across all topics.`;
+                }
+                summaryLineEl.innerHTML = `<strong>${currentAgg.acc}% accuracy${deltaStr}.</strong>${weakStr}`;
             }
         }
 
-        // Render Trend Chart
+        // Render clean single-line Trend Chart
         renderTrendChart(analyticsTimeframe, tests, analyticsCursor, topicFiltered);
 
-        // Render Topic-Wise Mastery with per-topic Improvement / Downgrade trend
-        const topics = {};
-        tests.forEach(t => {
-            const topName = t.topic || 'General';
-            if (!topics[topName]) topics[topName] = [];
-            topics[topName].push(t);
-        });
-
+        // Render Simplified Topic Cards (Name + Accuracy % + single status color; click to expand details)
         const topicSummaryEl = byId('topic-summary');
         if (!tests.length) {
             topicSummaryEl.innerHTML = `<div class="trend-empty-state" style="grid-column: 1 / -1;">No topic breakdown for ${escapeHtml(bounds.label)}.</div>`;
         } else {
-            topicSummaryEl.innerHTML = Object.entries(topics).map(([topic, tList]) => {
-                const agg = computeAggregate(tList);
-                let badgeClass = 'status-good';
-                if (agg.acc < 50) badgeClass = 'status-bad';
-                else if (agg.acc < 75) badgeClass = 'status-mid';
+            topicSummaryEl.innerHTML = topicEntries
+                .sort((a, b) => a.agg.acc - b.agg.acc)
+                .map(({ label, list, agg }) => {
+                    let statusClass = 'status-good';
+                    if (agg.acc < 50) statusClass = 'status-bad';
+                    else if (agg.acc < 75) statusClass = 'status-mid';
 
-                // Topic internal trend (recent half vs earlier half)
-                let topicTrendHtml = '<span class="topic-trend-pill neutral">● Baseline</span>';
-                if (tList.length >= 2) {
-                    const chrono = [...tList].sort((a, b) => new Date(a.completedAt || 0) - new Date(b.completedAt || 0));
-                    const mid = Math.floor(chrono.length / 2);
-                    const earlyAcc = computeAggregate(chrono.slice(0, mid)).acc;
-                    const lateAcc = computeAggregate(chrono.slice(mid)).acc;
-                    const delta = lateAcc - earlyAcc;
-                    if (delta > 0) topicTrendHtml = `<span class="topic-trend-pill up">▲ +${delta}%</span>`;
-                    else if (delta < 0) topicTrendHtml = `<span class="topic-trend-pill down">▼ ${delta}%</span>`;
-                    else topicTrendHtml = `<span class="topic-trend-pill neutral">● Steady</span>`;
-                }
-
-                const subjLabel = detectSubject(topic);
-                const cleanTopicLabel = extractCleanTopic(topic);
-
-                return `
-                <div class="modern-topic-card">
-                    <div class="topic-card-header">
-                        <div class="topic-title-box">
-                            <span class="topic-tag-pill">${escapeHtml(subjLabel)}</span>
-                            <h4>${escapeHtml(cleanTopicLabel)}</h4>
+                    return `
+                    <div class="simple-topic-card ${statusClass}" onclick="this.classList.toggle('expanded')" title="Click for details">
+                        <div class="simple-topic-main">
+                            <span class="simple-topic-name">${escapeHtml(label)}</span>
+                            <span class="topic-acc-badge ${statusClass}">${agg.acc}%</span>
                         </div>
-                        <div class="topic-badges-col">
-                            <span class="topic-acc-badge ${badgeClass}">${agg.acc}%</span>
-                            ${topicTrendHtml}
+                        <div class="simple-topic-details">
+                            <span>${agg.tests} test${agg.tests > 1 ? 's' : ''} (${agg.total} Qs)</span>
+                            <span>${agg.avgSpeed ? `${agg.avgSpeed}s/Q` : '—'}</span>
+                            <span><i class="ph-bold ph-check text-green"></i> ${agg.correct} · <i class="ph-bold ph-x text-red"></i> ${agg.wrong}</span>
                         </div>
-                    </div>
-                    <div class="topic-progress-track">
-                        <div class="topic-progress-fill" style="width: ${agg.acc}%"></div>
-                    </div>
-                    <div class="topic-stats-footer">
-                        <span><b>${agg.tests}</b> test${agg.tests > 1 ? 's' : ''} (${agg.total} Qs${agg.avgSpeed ? ` · ${agg.avgSpeed}s/Q` : ''})</span>
-                        <span><i class="ph-bold ph-check text-green"></i> ${agg.correct} &nbsp; <i class="ph-bold ph-x text-red"></i> ${agg.wrong}</span>
-                    </div>
-                </div>`;
-            }).join('');
+                    </div>`;
+                }).join('');
         }
 
-        // Render Filtered Test History (show latest 6 with Show All toggle)
+        // Render Filtered Test History (5 latest attempts by default, rest behind Show all)
         const historyEl = byId('test-history');
         if (!tests.length) {
             historyEl.innerHTML = `<div class="trend-empty-state">No test attempts logged for ${escapeHtml(bounds.label)}.</div>`;
         } else {
-            const visibleHistory = showAllTestHistory ? tests : tests.slice(0, 6);
+            const visibleHistory = showAllTestHistory ? tests : tests.slice(0, 5);
             const cardsHtml = visibleHistory.map(t => {
                 const totalQ = getTestTotalQ(t);
                 const correct = Number(t.correctCount) || 0;
                 const acc = totalQ > 0 ? Math.min(100, Math.round((correct / totalQ) * 100)) : 0;
-                const topicName = escapeHtml(t.topic || 'Mock Drill');
+                const topicName = escapeHtml(normalizeTopicInfo(t.topic || 'Mock Drill').label);
                 const dateStr = formatDate(t.completedAt);
                 const timeStr = formatTime(t.durationSeconds);
                 const isGoodAcc = acc >= 75;
@@ -817,10 +733,10 @@ const ProgressDashboard = (() => {
                 </div>`;
             }).join('');
 
-            const toggleBtnHtml = tests.length > 6 ? `
+            const toggleBtnHtml = tests.length > 5 ? `
                 <div class="history-show-more-wrap">
                     <button type="button" class="history-show-more-btn" onclick="ProgressDashboard.toggleShowAllHistory()">
-                        ${showAllTestHistory ? 'Show Latest 6' : `Show All ${tests.length} Attempts`}
+                        ${showAllTestHistory ? 'Show latest 5' : `Show all (${tests.length})`}
                     </button>
                 </div>` : '';
 

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Academix — Smart Mock Test & Quant Mastery</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⚡</text></svg>">
-    <link rel="stylesheet" href="style.css?v=8">
+    <link rel="stylesheet" href="style.css?v=9">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Outfit:wght@500;600;700;800&family=IBM+Plex+Mono:wght@500;600;700&display=swap" rel="stylesheet">
@@ -539,85 +539,107 @@
             </div>
 
             <div id="dashboard-content" style="display:none;">
-                <!-- Main KPI Cards Row -->
-                <div class="analytics-kpi-row">
-                    <div class="kpi-card">
-                        <div class="kpi-icon-wrap blue"><i class="ph-bold ph-exam"></i></div>
-                        <div class="kpi-info">
-                            <span class="kpi-val text-blue" id="dash-tests">0</span>
-                            <span class="kpi-label">Tests Completed</span>
-                        </div>
+                <!-- Analytics Filter & Period Bar -->
+                <div class="analytics-filter-bar">
+                    <div class="analytics-timeframe-pills" id="analytics-timeframe-pills">
+                        <button type="button" class="tf-pill" data-tf="day" onclick="ProgressDashboard.setTimeframe('day')">By Day</button>
+                        <button type="button" class="tf-pill" data-tf="month" onclick="ProgressDashboard.setTimeframe('month')">By Month</button>
+                        <button type="button" class="tf-pill" data-tf="year" onclick="ProgressDashboard.setTimeframe('year')">By Year</button>
+                        <button type="button" class="tf-pill active" data-tf="all" onclick="ProgressDashboard.setTimeframe('all')">All Time</button>
                     </div>
-                    <div class="kpi-card">
-                        <div class="kpi-icon-wrap green"><i class="ph-bold ph-check-circle"></i></div>
-                        <div class="kpi-info">
-                            <span class="kpi-val text-green" id="dash-correct">0</span>
-                            <span class="kpi-label">Total Correct</span>
+
+                    <div class="analytics-filter-controls">
+                        <div class="analytics-period-nav" id="analytics-period-nav" style="display:none;">
+                            <button type="button" class="period-nav-btn" title="Previous period" onclick="ProgressDashboard.shiftPeriod(-1)">
+                                <i class="ph-bold ph-caret-left"></i>
+                            </button>
+                            <span class="period-nav-label" id="analytics-period-label">Today</span>
+                            <button type="button" class="period-nav-btn" title="Next period" onclick="ProgressDashboard.shiftPeriod(1)">
+                                <i class="ph-bold ph-caret-right"></i>
+                            </button>
+                            <button type="button" class="period-today-btn" id="analytics-current-btn" onclick="ProgressDashboard.resetPeriod()">Current</button>
                         </div>
+
+                        <select id="analytics-topic-filter" class="modern-select analytics-topic-select" onchange="ProgressDashboard.setAnalyticsTopic(this.value)">
+                            <option value="all">All Topics</option>
+                        </select>
                     </div>
-                    <div class="kpi-card">
-                        <div class="kpi-icon-wrap red"><i class="ph-bold ph-x-circle"></i></div>
-                        <div class="kpi-info">
-                            <span class="kpi-val text-red" id="dash-wrong">0</span>
-                            <span class="kpi-label">Total Wrong</span>
-                        </div>
+                </div>
+
+                <!-- Process Verdict Banner (Improvement / Downgrade Summary) -->
+                <div id="analytics-verdict-banner" class="analytics-verdict-banner verdict-neutral">
+                    <div class="verdict-icon"><i class="ph-bold ph-trend-up"></i></div>
+                    <div class="verdict-text">
+                        <strong id="verdict-title">Performance Summary</strong>
+                        <span id="verdict-subtitle">Analyzing your test accuracy and speed trends...</span>
                     </div>
+                </div>
+
+                <!-- 4 Clean KPI Cards with Period-over-Period Delta -->
+                <div class="analytics-kpi-row kpi-4-col">
                     <div class="kpi-card">
                         <div class="kpi-icon-wrap purple"><i class="ph-bold ph-target"></i></div>
                         <div class="kpi-info">
-                            <span class="kpi-val text-purple" id="dash-accuracy">0%</span>
-                            <span class="kpi-label">Overall Accuracy</span>
-                        </div>
-                    </div>
-                    <div class="kpi-card">
-                        <div class="kpi-icon-wrap orange"><i class="ph-fill ph-fire"></i></div>
-                        <div class="kpi-info">
-                            <span class="kpi-val text-orange" id="dash-streak">0</span>
-                            <span class="kpi-label">Best Streak</span>
-                        </div>
-                    </div>
-                    <div class="kpi-card">
-                        <div class="kpi-icon-wrap cyan"><i class="ph-bold ph-clock"></i></div>
-                        <div class="kpi-info">
-                            <span class="kpi-val text-cyan" id="dash-time-spent">0m</span>
-                            <span class="kpi-label">Time Invested</span>
-                        </div>
-                    </div>
-                    <div class="kpi-card">
-                        <div class="kpi-icon-wrap purple"><i class="ph-bold ph-question"></i></div>
-                        <div class="kpi-info">
-                            <span class="kpi-val text-purple" id="dash-calc-questions">0</span>
-                            <span class="kpi-label">Questions Done</span>
+                            <div class="kpi-val-row">
+                                <span class="kpi-val text-purple" id="dash-accuracy">0%</span>
+                                <span class="kpi-delta" id="dash-delta-accuracy"></span>
+                            </div>
+                            <span class="kpi-label">Accuracy Rate</span>
                         </div>
                     </div>
                     <div class="kpi-card">
                         <div class="kpi-icon-wrap cyan"><i class="ph-bold ph-timer"></i></div>
                         <div class="kpi-info">
-                            <span class="kpi-val text-cyan" id="dash-calc-speed">—</span>
-                            <span class="kpi-label">Avg Speed</span>
+                            <div class="kpi-val-row">
+                                <span class="kpi-val text-cyan" id="dash-calc-speed">—</span>
+                                <span class="kpi-delta" id="dash-delta-speed"></span>
+                            </div>
+                            <span class="kpi-label">Avg Speed / Q</span>
                         </div>
                     </div>
                     <div class="kpi-card">
-                        <div class="kpi-icon-wrap orange"><i class="ph-bold ph-lightning"></i></div>
+                        <div class="kpi-icon-wrap blue"><i class="ph-bold ph-exam"></i></div>
                         <div class="kpi-info">
-                            <span class="kpi-val text-orange" id="dash-calc-fast">0</span>
-                            <span class="kpi-label">Fast Answers</span>
+                            <div class="kpi-val-row">
+                                <span class="kpi-val text-blue" id="dash-tests">0</span>
+                                <span class="kpi-delta" id="dash-delta-tests"></span>
+                            </div>
+                            <span class="kpi-label" id="dash-tests-sub">Tests Completed (0 Qs)</span>
                         </div>
                     </div>
                     <div class="kpi-card">
-                        <div class="kpi-icon-wrap red"><i class="ph-bold ph-warning"></i></div>
+                        <div class="kpi-icon-wrap green"><i class="ph-bold ph-check-circle"></i></div>
                         <div class="kpi-info">
-                            <span class="kpi-val text-red" id="dash-calc-slow">0</span>
-                            <span class="kpi-label">Slow Answers</span>
+                            <div class="kpi-val-row">
+                                <span class="kpi-val text-green" id="dash-correct-wrong">0 / 0</span>
+                                <span class="kpi-delta delta-neutral" id="dash-streak-pill">🔥 0</span>
+                            </div>
+                            <span class="kpi-label">Correct / Wrong</span>
                         </div>
                     </div>
+                </div>
+
+                <!-- Progress & Downgrade Trajectory Chart -->
+                <div class="analytics-section-box">
+                    <div class="sec-head sec-head-flex">
+                        <div>
+                            <h3><i class="ph-bold ph-chart-line-up"></i> <span id="trend-chart-title">Accuracy & Progress Trajectory</span></h3>
+                            <span class="sec-sub" id="trend-chart-sub">Track improvement or downgrade across your selected timeframe</span>
+                        </div>
+                        <div class="trend-legend">
+                            <span class="legend-dot good"></span> ≥75%
+                            <span class="legend-dot mid"></span> 50–74%
+                            <span class="legend-dot bad"></span> &lt;50%
+                        </div>
+                    </div>
+                    <div id="analytics-trend-chart" class="analytics-trend-chart"></div>
                 </div>
 
                 <!-- Topic Mastery Grid -->
                 <div class="analytics-section-box">
                     <div class="sec-head">
                         <h3><i class="ph-bold ph-layers"></i> Topic-Wise Mastery</h3>
-                        <span class="sec-sub">Performance calculated across each attempted category</span>
+                        <span class="sec-sub">Accuracy, speed &amp; improvement trend across each attempted topic</span>
                     </div>
                     <div id="topic-summary" class="modern-topic-grid"></div>
                 </div>
@@ -1739,7 +1761,7 @@
     <script src="random-math.js?v=8"></script>
     <script src="pdf-mock.js?v=8"></script>
     <script src="doc-shuffle.js?v=8"></script>
-    <script src="progress-dashboard.js?v=8"></script>
+    <script src="progress-dashboard.js?v=9"></script>
     <script src="calc-analytics.js?v=8"></script>
     <script src="syllabus-data.js?v=8"></script>
     <script src="syllabus-manager.js?v=8"></script>
@@ -1956,7 +1978,6 @@
                     prepPaceEl.innerHTML = '<i class="ph-bold ph-trend-up"></i> On Track';
                 }
             }
-
             if (typeof DailyPlanner !== 'undefined' && DailyPlanner.updateHomeWidget) {
                 DailyPlanner.updateHomeWidget();
             }

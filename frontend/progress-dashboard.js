@@ -82,144 +82,491 @@ const ProgressDashboard = (() => {
         renderNotebook();
     }
 
+    let analyticsTimeframe = 'all'; // 'day' | 'month' | 'year' | 'all'
+    let analyticsCursor = new Date();
+    let analyticsTopic = 'all';
+
+    function getTestTotalQ(t) {
+        return Number(t.total) || (Array.isArray(t.questions) ? t.questions.length : 0) || ((Number(t.correctCount) || 0) + (Number(t.wrongCount) || 0) + (Number(t.skippedCount) || 0)) || 0;
+    }
+
+    function computeAggregate(list) {
+        let correct = 0, wrong = 0, skipped = 0, total = 0, duration = 0;
+        let qTimeSum = 0, qTimeCount = 0;
+
+        list.forEach(t => {
+            const tq = getTestTotalQ(t);
+            correct += (Number(t.correctCount) || 0);
+            wrong += (Number(t.wrongCount) || 0);
+            skipped += (Number(t.skippedCount) || 0);
+            total += tq;
+            duration += (Number(t.durationSeconds) || 0);
+
+            const qs = Array.isArray(t.questions) ? t.questions : [];
+            if (qs.length > 0) {
+                qs.forEach(q => {
+                    const s = Number(q.timeSpentSeconds) || 0;
+                    if (s > 0) { qTimeSum += s; qTimeCount++; }
+                });
+            }
+        });
+
+        const acc = total > 0 ? Math.min(100, Math.round((correct / total) * 100)) : 0;
+        const avgSpeed = qTimeCount > 0
+            ? Math.round(qTimeSum / qTimeCount)
+            : (total > 0 && duration > 0 ? Math.round(duration / total) : 0);
+
+        return { tests: list.length, correct, wrong, skipped, total, duration, acc, avgSpeed };
+    }
+
+    function getPeriodBounds(tf, cursor) {
+        const y = cursor.getFullYear();
+        const m = cursor.getMonth();
+        const d = cursor.getDate();
+
+        if (tf === 'day') {
+            const start = new Date(y, m, d, 0, 0, 0, 0);
+            const end = new Date(y, m, d, 23, 59, 59, 999);
+            const prevStart = new Date(y, m, d - 1, 0, 0, 0, 0);
+            const prevEnd = new Date(y, m, d - 1, 23, 59, 59, 999);
+            const today = new Date();
+            const isToday = y === today.getFullYear() && m === today.getMonth() && d === today.getDate();
+            const label = isToday ? `Today (${start.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })})` : start.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+            return { start, end, prevStart, prevEnd, label, prevLabel: 'prev day' };
+        }
+        if (tf === 'month') {
+            const start = new Date(y, m, 1, 0, 0, 0, 0);
+            const end = new Date(y, m + 1, 0, 23, 59, 59, 999);
+            const prevStart = new Date(y, m - 1, 1, 0, 0, 0, 0);
+            const prevEnd = new Date(y, m, 0, 23, 59, 59, 999);
+            const label = start.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+            return { start, end, prevStart, prevEnd, label, prevLabel: 'prev month' };
+        }
+        if (tf === 'year') {
+            const start = new Date(y, 0, 1, 0, 0, 0, 0);
+            const end = new Date(y, 11, 31, 23, 59, 59, 999);
+            const prevStart = new Date(y - 1, 0, 1, 0, 0, 0, 0);
+            const prevEnd = new Date(y - 1, 11, 31, 23, 59, 59, 999);
+            return { start, end, prevStart, prevEnd, label: String(y), prevLabel: String(y - 1) };
+        }
+        return { start: null, end: null, prevStart: null, prevEnd: null, label: 'All Time', prevLabel: 'earlier' };
+    }
+
+    function filterByBounds(list, start, end) {
+        if (!start || !end) return list;
+        const sMs = start.getTime();
+        const eMs = end.getTime();
+        return list.filter(t => {
+            const ms = new Date(t.completedAt || 0).getTime();
+            return ms >= sMs && ms <= eMs;
+        });
+    }
+
+    function formatDeltaBadge(el, diff, suffix = '', higherIsBetter = true, zeroText = 'No change') {
+        if (!el) return;
+        if (diff === null || diff === undefined || Number.isNaN(diff)) {
+            el.textContent = '';
+            el.className = 'kpi-delta';
+            return;
+        }
+        if (diff === 0) {
+            el.textContent = `● ${zeroText}`;
+            el.className = 'kpi-delta delta-neutral';
+            return;
+        }
+        const improved = higherIsBetter ? diff > 0 : diff < 0;
+        const arrow = diff > 0 ? '▲' : '▼';
+        const absVal = Math.abs(diff);
+        el.textContent = `${arrow} ${diff > 0 && higherIsBetter ? '+' : ''}${higherIsBetter ? diff : absVal}${suffix}`;
+        el.className = `kpi-delta ${improved ? 'delta-up' : 'delta-down'}`;
+    }
+
+    function setTimeframe(tf) {
+        analyticsTimeframe = tf;
+        document.querySelectorAll('#analytics-timeframe-pills .tf-pill').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.tf === tf);
+        });
+        renderDashboard();
+    }
+
+    function shiftPeriod(dir) {
+        const d = new Date(analyticsCursor);
+        if (analyticsTimeframe === 'day') d.setDate(d.getDate() + dir);
+        else if (analyticsTimeframe === 'month') d.setMonth(d.getMonth() + dir);
+        else if (analyticsTimeframe === 'year') d.setFullYear(d.getFullYear() + dir);
+        analyticsCursor = d;
+        renderDashboard();
+    }
+
+    function resetPeriod() {
+        analyticsCursor = new Date();
+        renderDashboard();
+    }
+
+    function setAnalyticsTopic(topic) {
+        analyticsTopic = topic || 'all';
+        renderDashboard();
+    }
+
+    function renderTrendChart(tf, testsInPeriod, cursor, allTopicTests) {
+        const container = byId('analytics-trend-chart');
+        const titleEl = byId('trend-chart-title');
+        const subEl = byId('trend-chart-sub');
+        if (!container) return;
+
+        let buckets = [];
+
+        if (tf === 'day') {
+            if (testsInPeriod.length >= 2) {
+                if (titleEl) titleEl.textContent = 'Attempt-by-Attempt Progress (Selected Day)';
+                if (subEl) subEl.textContent = 'Chronological accuracy across each attempt on this day';
+                const sorted = [...testsInPeriod].sort((a, b) => new Date(a.completedAt || 0) - new Date(b.completedAt || 0));
+                buckets = sorted.map((t, idx) => {
+                    const agg = computeAggregate([t]);
+                    const dt = new Date(t.completedAt || 0);
+                    return {
+                        label: dt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) || `#${idx + 1}`,
+                        acc: agg.acc,
+                        tests: 1,
+                        totalQ: agg.total,
+                        avgSpeed: agg.avgSpeed,
+                        highlight: true
+                    };
+                });
+            } else {
+                if (titleEl) titleEl.textContent = '7-Day Rolling Accuracy Window';
+                if (subEl) subEl.textContent = 'Daily accuracy leading up to the selected date';
+                for (let i = 6; i >= 0; i--) {
+                    const d = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() - i);
+                    const s = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0);
+                    const e = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
+                    const dayTests = filterByBounds(allTopicTests, s, e);
+                    const agg = computeAggregate(dayTests);
+                    buckets.push({
+                        label: d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }),
+                        acc: agg.acc,
+                        tests: agg.tests,
+                        totalQ: agg.total,
+                        avgSpeed: agg.avgSpeed,
+                        highlight: i === 0
+                    });
+                }
+            }
+        } else if (tf === 'month') {
+            if (titleEl) titleEl.textContent = 'Day-by-Day Monthly Progress';
+            if (subEl) subEl.textContent = 'Accuracy across every active study day in this month';
+            const dayMap = {};
+            const sorted = [...testsInPeriod].sort((a, b) => new Date(a.completedAt || 0) - new Date(b.completedAt || 0));
+            sorted.forEach(t => {
+                const dt = new Date(t.completedAt || 0);
+                const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+                if (!dayMap[key]) dayMap[key] = { label: dt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }), list: [] };
+                dayMap[key].list.push(t);
+            });
+            buckets = Object.values(dayMap).map(g => {
+                const agg = computeAggregate(g.list);
+                return { label: g.label, acc: agg.acc, tests: agg.tests, totalQ: agg.total, avgSpeed: agg.avgSpeed };
+            });
+        } else if (tf === 'year') {
+            if (titleEl) titleEl.textContent = `Month-by-Month Trajectory (${cursor.getFullYear()})`;
+            if (subEl) subEl.textContent = 'Compare accuracy and volume across all 12 months';
+            const yr = cursor.getFullYear();
+            const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+            buckets = months.map((mName, idx) => {
+                const s = new Date(yr, idx, 1, 0, 0, 0, 0);
+                const e = new Date(yr, idx + 1, 0, 23, 59, 59, 999);
+                const mTests = filterByBounds(allTopicTests, s, e);
+                const agg = computeAggregate(mTests);
+                return { label: mName, acc: agg.acc, tests: agg.tests, totalQ: agg.total, avgSpeed: agg.avgSpeed };
+            });
+        } else {
+            if (titleEl) titleEl.textContent = 'Overall Progress Trajectory';
+            if (subEl) subEl.textContent = 'Chronological accuracy trend across all logged tests';
+            const monthMap = {};
+            const sorted = [...testsInPeriod].sort((a, b) => new Date(a.completedAt || 0) - new Date(b.completedAt || 0));
+            sorted.forEach(t => {
+                const dt = new Date(t.completedAt || 0);
+                const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+                if (!monthMap[key]) monthMap[key] = { label: dt.toLocaleDateString('en-IN', { month: 'short', year: '2-digit' }), list: [] };
+                monthMap[key].list.push(t);
+            });
+            const monthVals = Object.values(monthMap);
+            if (monthVals.length <= 1 && sorted.length >= 2) {
+                // If all tests are in the same month, show per-test chronological bars
+                buckets = sorted.slice(-14).map((t, idx) => {
+                    const agg = computeAggregate([t]);
+                    const dt = new Date(t.completedAt || 0);
+                    return {
+                        label: `${dt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`,
+                        acc: agg.acc,
+                        tests: 1,
+                        totalQ: agg.total,
+                        avgSpeed: agg.avgSpeed
+                    };
+                });
+            } else {
+                buckets = monthVals.map(g => {
+                    const agg = computeAggregate(g.list);
+                    return { label: g.label, acc: agg.acc, tests: agg.tests, totalQ: agg.total, avgSpeed: agg.avgSpeed };
+                });
+            }
+        }
+
+        if (!buckets.length || buckets.every(b => b.tests === 0)) {
+            container.innerHTML = `<div class="trend-empty-state"><i class="ph-bold ph-chart-bar"></i> No test activity in this period to plot.</div>`;
+            return;
+        }
+
+        container.innerHTML = `
+            <div class="trend-bars-wrap">
+                ${buckets.map(b => {
+                    const hasData = b.tests > 0;
+                    const tier = !hasData ? 'empty' : (b.acc >= 75 ? 'good' : (b.acc >= 50 ? 'mid' : 'bad'));
+                    const heightPct = hasData ? Math.max(8, b.acc) : 6;
+                    const tooltip = hasData
+                        ? `${b.label}: ${b.acc}% accuracy (${b.tests} test${b.tests > 1 ? 's' : ''}, ${b.totalQ} Qs${b.avgSpeed ? `, ${b.avgSpeed}s/Q` : ''})`
+                        : `${b.label}: No tests`;
+                    return `
+                        <div class="trend-bar-col ${b.highlight ? 'is-highlighted' : ''}" title="${escapeHtml(tooltip)}">
+                            <span class="trend-bar-val">${hasData ? `${b.acc}%` : '—'}</span>
+                            <div class="trend-bar-track">
+                                <div class="trend-bar-fill bar-${tier}" style="height: ${heightPct}%;"></div>
+                            </div>
+                            <span class="trend-bar-lbl">${escapeHtml(b.label)}</span>
+                        </div>
+                    `;
+                }).join('')}
+            </div>
+        `;
+    }
+
     async function renderDashboard() {
         const allTests = await ProgressStore.getTests();
         // Only include AI Mock Tests and Document Shuffle tests on this page
-        const tests = allTests.filter(isMockTestEligible);
+        const eligibleTests = allTests.filter(isMockTestEligible);
 
-        byId('dashboard-empty').style.display = tests.length ? 'none' : 'block';
-        byId('dashboard-content').style.display = tests.length ? 'block' : 'none';
-        if (!tests.length) return;
+        byId('dashboard-empty').style.display = eligibleTests.length ? 'none' : 'block';
+        byId('dashboard-content').style.display = eligibleTests.length ? 'block' : 'none';
+        if (!eligibleTests.length) return;
 
-        const totals = tests.reduce((a, t) => {
-            const totalQ = Number(t.total) || (Array.isArray(t.questions) ? t.questions.length : 0) || ((Number(t.correctCount) || 0) + (Number(t.wrongCount) || 0) + (Number(t.skippedCount) || 0)) || 0;
-            return {
-                tests: a.tests + 1,
-                correct: a.correct + (Number(t.correctCount) || 0),
-                wrong: a.wrong + (Number(t.wrongCount) || 0),
-                skipped: a.skipped + (Number(t.skippedCount) || 0),
-                total: a.total + totalQ,
-                duration: a.duration + (Number(t.durationSeconds) || 0)
-            };
-        }, { tests: 0, correct: 0, wrong: 0, skipped: 0, total: 0, duration: 0 });
+        // Populate Topic Filter Dropdown dynamically
+        const topicSelect = byId('analytics-topic-filter');
+        const uniqueTopics = [...new Set(eligibleTests.map(t => t.topic || 'General'))].sort();
+        if (topicSelect) {
+            topicSelect.innerHTML = `<option value="all">All Topics (${eligibleTests.length})</option>` +
+                uniqueTopics.map(top => `<option value="${escapeHtml(top)}">${escapeHtml(top)}</option>`).join('');
+            if (analyticsTopic !== 'all' && !uniqueTopics.includes(analyticsTopic)) {
+                analyticsTopic = 'all';
+            }
+            topicSelect.value = analyticsTopic;
+        }
 
-        const accuracyPct = totals.total > 0 ? Math.min(100, Math.round((totals.correct / totals.total) * 100)) : 0;
+        // Sync timeframe pills & period navigator visibility
+        document.querySelectorAll('#analytics-timeframe-pills .tf-pill').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.tf === analyticsTimeframe);
+        });
+        const periodNav = byId('analytics-period-nav');
+        const periodLabel = byId('analytics-period-label');
+        const bounds = getPeriodBounds(analyticsTimeframe, analyticsCursor);
+        if (periodNav) periodNav.style.display = analyticsTimeframe === 'all' ? 'none' : 'flex';
+        if (periodLabel) periodLabel.textContent = bounds.label;
 
-        byId('dash-tests').textContent = totals.tests;
-        byId('dash-correct').textContent = totals.correct;
-        byId('dash-wrong').textContent = totals.wrong;
-        byId('dash-accuracy').textContent = `${accuracyPct}%`;
+        // Filter by topic first, then by period
+        const topicFiltered = analyticsTopic === 'all'
+            ? eligibleTests
+            : eligibleTests.filter(t => (t.topic || 'General') === analyticsTopic);
+
+        const tests = filterByBounds(topicFiltered, bounds.start, bounds.end);
+
+        // Previous period comparison (or Earlier Half vs Recent Half for All Time)
+        let currentAgg = computeAggregate(tests);
+        let prevAgg = null;
+        let compareLabel = bounds.prevLabel;
+
+        if (analyticsTimeframe === 'all') {
+            if (topicFiltered.length >= 2) {
+                const chronological = [...topicFiltered].sort((a, b) => new Date(a.completedAt || 0) - new Date(b.completedAt || 0));
+                const mid = Math.floor(chronological.length / 2);
+                const earlierHalf = chronological.slice(0, mid);
+                const recentHalf = chronological.slice(mid);
+                const recentAgg = computeAggregate(recentHalf);
+                prevAgg = computeAggregate(earlierHalf);
+                compareLabel = 'earlier attempts';
+                // Use recentHalf vs earlierHalf for delta in All Time
+                var accDiff = recentAgg.acc - prevAgg.acc;
+                var speedDiff = (recentAgg.avgSpeed > 0 && prevAgg.avgSpeed > 0) ? (recentAgg.avgSpeed - prevAgg.avgSpeed) : null;
+                var testsDiff = null;
+            }
+        } else {
+            const prevTests = filterByBounds(topicFiltered, bounds.prevStart, bounds.prevEnd);
+            if (prevTests.length > 0 && tests.length > 0) {
+                prevAgg = computeAggregate(prevTests);
+                var accDiff = currentAgg.acc - prevAgg.acc;
+                var speedDiff = (currentAgg.avgSpeed > 0 && prevAgg.avgSpeed > 0) ? (currentAgg.avgSpeed - prevAgg.avgSpeed) : null;
+                var testsDiff = currentAgg.tests - prevAgg.tests;
+            } else if (prevTests.length > 0) {
+                prevAgg = computeAggregate(prevTests);
+                var accDiff = null;
+                var speedDiff = null;
+                var testsDiff = currentAgg.tests - prevAgg.tests;
+            }
+        }
+
+        // Update 4 KPI Cards
+        byId('dash-accuracy').textContent = tests.length ? `${currentAgg.acc}%` : '—';
+        byId('dash-calc-speed').textContent = currentAgg.avgSpeed > 0 ? `${currentAgg.avgSpeed}s` : '—';
+        byId('dash-tests').textContent = currentAgg.tests;
+        const testsSub = byId('dash-tests-sub');
+        if (testsSub) testsSub.textContent = `Tests (${currentAgg.total} Qs)`;
+        const cwEl = byId('dash-correct-wrong');
+        if (cwEl) cwEl.textContent = `${currentAgg.correct} / ${currentAgg.wrong}`;
 
         const streak = await ProgressStore.getBestStreak();
-        const dashStreakEl = byId('dash-streak');
-        if (dashStreakEl) dashStreakEl.textContent = streak;
+        const streakPill = byId('dash-streak-pill');
+        if (streakPill) streakPill.textContent = `🔥 Best: ${streak}`;
 
-        const dashTimeEl = byId('dash-time-spent');
-        if (dashTimeEl) dashTimeEl.textContent = `${Math.round(totals.duration / 60)} mins`;
+        formatDeltaBadge(byId('dash-delta-accuracy'), typeof accDiff !== 'undefined' ? accDiff : null, '%', true, 'Steady');
+        formatDeltaBadge(byId('dash-delta-speed'), typeof speedDiff !== 'undefined' ? speedDiff : null, 's', false, 'Same speed');
+        formatDeltaBadge(byId('dash-delta-tests'), typeof testsDiff !== 'undefined' ? testsDiff : null, ' tests', true, 'Same');
 
-        // Compute Speed & Question metrics strictly for AI Mock & Document Shuffle tests
-        let totalMockQ = 0;
-        let totalMockTime = 0;
-        let totalMockFast = 0;
-        let totalMockSlow = 0;
+        // Update Process Verdict Banner
+        const verdictEl = byId('analytics-verdict-banner');
+        const verdictTitle = byId('verdict-title');
+        const verdictSub = byId('verdict-subtitle');
+        if (verdictEl && verdictTitle && verdictSub) {
+            if (!tests.length) {
+                verdictEl.className = 'analytics-verdict-banner verdict-neutral';
+                verdictEl.querySelector('.verdict-icon').innerHTML = '<i class="ph-bold ph-calendar-blank"></i>';
+                verdictTitle.textContent = `No Tests Logged for ${bounds.label}`;
+                verdictSub.textContent = 'Use the < / > arrows above or switch to All Time to inspect your progress.';
+            } else if (typeof accDiff !== 'undefined' && accDiff !== null) {
+                if (accDiff > 0) {
+                    verdictEl.className = 'analytics-verdict-banner verdict-up';
+                    verdictEl.querySelector('.verdict-icon').innerHTML = '<i class="ph-bold ph-trend-up"></i>';
+                    verdictTitle.textContent = `Improving Process (+${accDiff}% Accuracy vs ${compareLabel})`;
+                    const speedNote = speedDiff !== null ? (speedDiff < 0 ? ` and ${Math.abs(speedDiff)}s faster per question` : (speedDiff > 0 ? `, though ${speedDiff}s slower per question` : '')) : '';
+                    verdictSub.textContent = `Your accuracy rose to ${currentAgg.acc}% across ${currentAgg.tests} test(s)${speedNote}.`;
+                } else if (accDiff < 0) {
+                    verdictEl.className = 'analytics-verdict-banner verdict-down';
+                    verdictEl.querySelector('.verdict-icon').innerHTML = '<i class="ph-bold ph-trend-down"></i>';
+                    verdictTitle.textContent = `Accuracy Downgrade (${accDiff}% vs ${compareLabel})`;
+                    const speedNote = speedDiff !== null && speedDiff > 0 ? ` and ${speedDiff}s slower per question` : '';
+                    verdictSub.textContent = `Accuracy dipped to ${currentAgg.acc}%${speedNote}. Review your weak topics in Mistake Notebook.`;
+                } else {
+                    verdictEl.className = 'analytics-verdict-banner verdict-neutral';
+                    verdictEl.querySelector('.verdict-icon').innerHTML = '<i class="ph-bold ph-equals"></i>';
+                    verdictTitle.textContent = `Steady Performance (${currentAgg.acc}% Accuracy)`;
+                    verdictSub.textContent = `Consistent with ${compareLabel} across ${currentAgg.tests} test(s) (${currentAgg.total} Qs).`;
+                }
+            } else {
+                verdictEl.className = 'analytics-verdict-banner verdict-neutral';
+                verdictEl.querySelector('.verdict-icon').innerHTML = '<i class="ph-bold ph-chart-line-up"></i>';
+                verdictTitle.textContent = `${bounds.label}: ${currentAgg.acc}% Accuracy across ${currentAgg.tests} Test(s)`;
+                verdictSub.textContent = `Log tests across multiple ${analyticsTimeframe === 'all' ? 'sessions' : analyticsTimeframe + 's'} to unlock period-over-period improvement tracking.`;
+            }
+        }
 
-        tests.forEach(test => {
-            const questions = test.questions || [];
-            questions.forEach(q => {
-                totalMockQ++;
-                const spent = q.timeSpentSeconds || 0;
-                totalMockTime += spent;
-                const target = 25; // standard target for exam/mock questions
-                if (spent > 0 && spent <= target) totalMockFast++;
-                else if (spent > target * 1.5) totalMockSlow++;
-            });
-        });
+        // Render Trend Chart
+        renderTrendChart(analyticsTimeframe, tests, analyticsCursor, topicFiltered);
 
-        const avgMockSpeed = totalMockQ ? Math.round(totalMockTime / totalMockQ) : 0;
-        const qEl = byId('dash-calc-questions');
-        if (qEl) qEl.textContent = totalMockQ;
-        const speedEl = byId('dash-calc-speed');
-        if (speedEl) speedEl.textContent = avgMockSpeed > 0 ? `${avgMockSpeed}s` : '—';
-        const fastEl = byId('dash-calc-fast');
-        if (fastEl) fastEl.textContent = totalMockFast;
-        const slowEl = byId('dash-calc-slow');
-        if (slowEl) slowEl.textContent = totalMockSlow;
-
+        // Render Topic-Wise Mastery with per-topic Improvement / Downgrade trend
         const topics = {};
         tests.forEach(t => {
-            const totalQ = Number(t.total) || (Array.isArray(t.questions) ? t.questions.length : 0) || ((Number(t.correctCount) || 0) + (Number(t.wrongCount) || 0) + (Number(t.skippedCount) || 0)) || 0;
-            const x = topics[t.topic || 'General'] || (topics[t.topic || 'General'] = { tests: 0, correct: 0, wrong: 0, skipped: 0, total: 0 });
-            x.tests++;
-            x.correct += (Number(t.correctCount) || 0);
-            x.wrong += (Number(t.wrongCount) || 0);
-            x.skipped += (Number(t.skippedCount) || 0);
-            x.total += totalQ;
+            const topName = t.topic || 'General';
+            if (!topics[topName]) topics[topName] = [];
+            topics[topName].push(t);
         });
 
-        byId('topic-summary').innerHTML = Object.entries(topics).map(([topic, x]) => {
-            const effectiveTotal = x.total > 0 ? x.total : ((x.correct + x.wrong + x.skipped) || 0);
-            const acc = effectiveTotal > 0 ? Math.min(100, Math.round((x.correct / effectiveTotal) * 100)) : 0;
-            let badgeClass = 'status-good';
-            if (acc < 50) badgeClass = 'status-bad';
-            else if (acc < 75) badgeClass = 'status-mid';
+        const topicSummaryEl = byId('topic-summary');
+        if (!tests.length) {
+            topicSummaryEl.innerHTML = `<div class="trend-empty-state" style="grid-column: 1 / -1;">No topic breakdown for ${escapeHtml(bounds.label)}.</div>`;
+        } else {
+            topicSummaryEl.innerHTML = Object.entries(topics).map(([topic, tList]) => {
+                const agg = computeAggregate(tList);
+                let badgeClass = 'status-good';
+                if (agg.acc < 50) badgeClass = 'status-bad';
+                else if (agg.acc < 75) badgeClass = 'status-mid';
 
-            return `
-            <div class="modern-topic-card">
-                <div class="topic-card-header">
-                    <div class="topic-title-box">
-                        <span class="topic-tag-pill">${escapeHtml(topic)}</span>
-                        <h4>${escapeHtml(topic)} Drill</h4>
-                    </div>
-                    <span class="topic-acc-badge ${badgeClass}">${acc}% Acc</span>
-                </div>
-                <div class="topic-progress-track">
-                    <div class="topic-progress-fill" style="width: ${acc}%"></div>
-                </div>
-                <div class="topic-stats-footer">
-                    <span><b>${x.tests}</b> test${x.tests > 1 ? 's' : ''} (${effectiveTotal} Qs)</span>
-                    <span><i class="ph-bold ph-check text-green"></i> ${x.correct} &nbsp; <i class="ph-bold ph-x text-red"></i> ${x.wrong}</span>
-                </div>
-            </div>`;
-        }).join('');
+                // Topic internal trend (recent half vs earlier half)
+                let topicTrendHtml = '<span class="topic-trend-pill neutral">● Baseline</span>';
+                if (tList.length >= 2) {
+                    const chrono = [...tList].sort((a, b) => new Date(a.completedAt || 0) - new Date(b.completedAt || 0));
+                    const mid = Math.floor(chrono.length / 2);
+                    const earlyAcc = computeAggregate(chrono.slice(0, mid)).acc;
+                    const lateAcc = computeAggregate(chrono.slice(mid)).acc;
+                    const delta = lateAcc - earlyAcc;
+                    if (delta > 0) topicTrendHtml = `<span class="topic-trend-pill up">▲ +${delta}%</span>`;
+                    else if (delta < 0) topicTrendHtml = `<span class="topic-trend-pill down">▼ ${delta}%</span>`;
+                    else topicTrendHtml = `<span class="topic-trend-pill neutral">● Steady</span>`;
+                }
 
-        byId('test-history').innerHTML = tests.map(t => {
-            const totalQ = Number(t.total) || (Array.isArray(t.questions) ? t.questions.length : 0) || ((Number(t.correctCount) || 0) + (Number(t.wrongCount) || 0) + (Number(t.skippedCount) || 0)) || 0;
-            const correct = Number(t.correctCount) || 0;
-            const acc = totalQ > 0 ? Math.min(100, Math.round((correct / totalQ) * 100)) : 0;
-            const topicName = escapeHtml(t.topic || 'Mock Drill');
-            const dateStr = formatDate(t.completedAt);
-            const timeStr = formatTime(t.durationSeconds);
-            const isGoodAcc = acc >= 75;
-            const isMidAcc = acc >= 40 && acc < 75;
-            const accClass = isGoodAcc ? 'acc-pill-good' : (isMidAcc ? 'acc-pill-mid' : 'acc-pill-low');
-
-            return `
-            <div class="history-item-card" onclick="ProgressDashboard.openTest('${t.id}')">
-                <div class="history-left">
-                    <div class="history-icon-box">
-                        <i class="ph-fill ph-chart-polar"></i>
-                    </div>
-                    <div class="history-meta">
-                        <div class="history-topic-title">${topicName}</div>
-                        <div class="history-meta-badges">
-                            <span class="meta-chip"><i class="ph-bold ph-calendar-blank"></i> ${dateStr}</span>
-                            <span class="meta-chip"><i class="ph-bold ph-timer"></i> ${timeStr}</span>
-                            <span class="meta-chip"><i class="ph-bold ph-list-numbers"></i> ${totalQ} Qs</span>
+                return `
+                <div class="modern-topic-card">
+                    <div class="topic-card-header">
+                        <div class="topic-title-box">
+                            <span class="topic-tag-pill">${escapeHtml(topic)}</span>
+                            <h4>${escapeHtml(topic)}</h4>
+                        </div>
+                        <div class="topic-badges-col">
+                            <span class="topic-acc-badge ${badgeClass}">${agg.acc}%</span>
+                            ${topicTrendHtml}
                         </div>
                     </div>
-                </div>
-                <div class="history-right">
-                    <div class="history-score-col">
-                        <div class="history-score-val"><b>${correct}</b><span class="history-score-total">/${totalQ}</span></div>
-                        <span class="history-acc-pill ${accClass}">${acc}%</span>
+                    <div class="topic-progress-track">
+                        <div class="topic-progress-fill" style="width: ${agg.acc}%"></div>
                     </div>
-                    <button type="button" class="history-delete-btn" title="Delete test log permanently" onclick="event.stopPropagation(); ProgressDashboard.deleteSingleTest('${t.id}')">
-                        <i class="ph-bold ph-trash"></i>
-                    </button>
-                    <i class="ph-bold ph-caret-right history-arrow"></i>
-                </div>
-            </div>`;
-        }).join('');
+                    <div class="topic-stats-footer">
+                        <span><b>${agg.tests}</b> test${agg.tests > 1 ? 's' : ''} (${agg.total} Qs${agg.avgSpeed ? ` · ${agg.avgSpeed}s/Q` : ''})</span>
+                        <span><i class="ph-bold ph-check text-green"></i> ${agg.correct} &nbsp; <i class="ph-bold ph-x text-red"></i> ${agg.wrong}</span>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        // Render Filtered Test History
+        const historyEl = byId('test-history');
+        if (!tests.length) {
+            historyEl.innerHTML = `<div class="trend-empty-state">No test attempts logged for ${escapeHtml(bounds.label)}.</div>`;
+        } else {
+            historyEl.innerHTML = tests.map(t => {
+                const totalQ = getTestTotalQ(t);
+                const correct = Number(t.correctCount) || 0;
+                const acc = totalQ > 0 ? Math.min(100, Math.round((correct / totalQ) * 100)) : 0;
+                const topicName = escapeHtml(t.topic || 'Mock Drill');
+                const dateStr = formatDate(t.completedAt);
+                const timeStr = formatTime(t.durationSeconds);
+                const isGoodAcc = acc >= 75;
+                const isMidAcc = acc >= 40 && acc < 75;
+                const accClass = isGoodAcc ? 'acc-pill-good' : (isMidAcc ? 'acc-pill-mid' : 'acc-pill-low');
+
+                return `
+                <div class="history-item-card" onclick="ProgressDashboard.openTest('${t.id}')">
+                    <div class="history-left">
+                        <div class="history-icon-box">
+                            <i class="ph-fill ph-chart-polar"></i>
+                        </div>
+                        <div class="history-meta">
+                            <div class="history-topic-title">${topicName}</div>
+                            <div class="history-meta-badges">
+                                <span class="meta-chip"><i class="ph-bold ph-calendar-blank"></i> ${dateStr}</span>
+                                <span class="meta-chip"><i class="ph-bold ph-timer"></i> ${timeStr}</span>
+                                <span class="meta-chip"><i class="ph-bold ph-list-numbers"></i> ${totalQ} Qs</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="history-right">
+                        <div class="history-score-col">
+                            <div class="history-score-val"><b>${correct}</b><span class="history-score-total">/${totalQ}</span></div>
+                            <span class="history-acc-pill ${accClass}">${acc}%</span>
+                        </div>
+                        <button type="button" class="history-delete-btn" title="Delete test log permanently" onclick="event.stopPropagation(); ProgressDashboard.deleteSingleTest('${t.id}')">
+                            <i class="ph-bold ph-trash"></i>
+                        </button>
+                        <i class="ph-bold ph-caret-right history-arrow"></i>
+                    </div>
+                </div>`;
+            }).join('');
+        }
     }
 
     async function deleteSingleTest(id) {
@@ -802,6 +1149,10 @@ const ProgressDashboard = (() => {
         deleteSingleTest,
         openNotebook,
         renderDashboard,
+        setTimeframe,
+        shiftPeriod,
+        resetPeriod,
+        setAnalyticsTopic,
         renderNotebook,
         practiceSingleMistake,
         deleteSingleMistake,

@@ -434,26 +434,134 @@ const ProgressDashboard = (() => {
             return;
         }
 
+        // For All Time, plot chronological sessions/months (without duplicating summary bars inside the curve)
+        const chartBuckets = tf === 'all' ? buckets.filter(b => b.label !== 'All Avg') : buckets;
+        const activeBuckets = chartBuckets.filter(b => b.tests > 0);
+
+        // Build full-width responsive SVG Line + Area Chart
+        const W = 680, H = 205;
+        const padL = 38, padR = 22, padT = 22, padB = 34;
+        const plotW = W - padL - padR;
+        const plotH = H - padT - padB;
+        const n = chartBuckets.length;
+
+        const pts = chartBuckets.map((b, i) => {
+            const x = n === 1 ? padL + plotW / 2 : padL + (i / (n - 1)) * plotW;
+            const y = b.tests > 0 ? padT + ((100 - b.acc) / 100) * plotH : null;
+            return { ...b, x, y };
+        });
+
+        const validPts = pts.filter(p => p.y !== null);
+        let linePath = '';
+        let areaPath = '';
+        if (validPts.length >= 2) {
+            linePath = validPts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+            areaPath = `${linePath} L ${validPts[validPts.length - 1].x.toFixed(1)} ${(padT + plotH).toFixed(1)} L ${validPts[0].x.toFixed(1)} ${(padT + plotH).toFixed(1)} Z`;
+        }
+
+        // Reference average line
+        const avgAcc = activeBuckets.length
+            ? Math.round(activeBuckets.reduce((s, b) => s + b.acc, 0) / activeBuckets.length)
+            : 0;
+        const avgY = padT + ((100 - avgAcc) / 100) * plotH;
+
+        const yTicks = [100, 75, 50, 25, 0];
+        const gridSvg = yTicks.map(val => {
+            const y = (padT + ((100 - val) / 100) * plotH).toFixed(1);
+            return `
+                <line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" class="svg-grid-line" />
+                <text x="${padL - 8}" y="${Number(y) + 3}" text-anchor="end" class="svg-axis-label">${val}%</text>
+            `;
+        }).join('');
+
+        const dotsSvg = pts.map(p => {
+            const labelEl = `<text x="${p.x.toFixed(1)}" y="${H - 10}" text-anchor="middle" class="svg-axis-label ${p.highlight ? 'is-hi' : ''}">${escapeHtml(p.label)}</text>`;
+            if (p.y === null) {
+                return `${labelEl}<circle cx="${p.x.toFixed(1)}" cy="${(padT + plotH).toFixed(1)}" r="3" class="svg-dot-empty" />`;
+            }
+            const color = p.acc >= 75 ? '#10b981' : (p.acc >= 50 ? '#f59e0b' : '#ef4444');
+            const tip = `${p.label}: ${p.acc}% (${p.tests} test${p.tests > 1 ? 's' : ''}, ${p.totalQ} Qs${p.avgSpeed ? `, ${p.avgSpeed}s/Q` : ''})`;
+            return `
+                ${labelEl}
+                <g class="svg-point-group">
+                    <title>${escapeHtml(tip)}</title>
+                    <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="5.5" fill="${color}" stroke="var(--card-bg)" stroke-width="2" />
+                    <text x="${p.x.toFixed(1)}" y="${Math.max(12, p.y - 10).toFixed(1)}" text-anchor="middle" class="svg-val-label">${p.acc}%</text>
+                </g>
+            `;
+        }).join('');
+
+        // Compute Right-Side Key Insights
+        const sortedByAcc = [...activeBuckets].sort((a, b) => b.acc - a.acc);
+        const bestBucket = sortedByAcc[0];
+        const worstBucket = sortedByAcc[sortedByAcc.length - 1];
+
+        const speedBuckets = activeBuckets.filter(b => b.avgSpeed > 0);
+        let speedInsight = 'No timing data yet';
+        if (speedBuckets.length >= 2) {
+            const firstS = speedBuckets[0].avgSpeed;
+            const lastS = speedBuckets[speedBuckets.length - 1].avgSpeed;
+            const sDiff = lastS - firstS;
+            speedInsight = sDiff < 0
+                ? `${firstS}s → ${lastS}s (${Math.abs(sDiff)}s faster/Q)`
+                : (sDiff > 0 ? `${firstS}s → ${lastS}s (+${sDiff}s slower/Q)` : `Steady at ${lastS}s/Q`);
+        } else if (speedBuckets.length === 1) {
+            speedInsight = `Avg ${speedBuckets[0].avgSpeed}s per question`;
+        }
+
+        const targetHits = testsInPeriod.filter(t => {
+            const tq = getTestTotalQ(t);
+            return tq > 0 && ((Number(t.correctCount) || 0) / tq) >= 0.75;
+        }).length;
+        const hitRate = testsInPeriod.length ? Math.round((targetHits / testsInPeriod.length) * 100) : 0;
+
         container.innerHTML = `
-            <div class="trend-bars-wrap">
-                ${buckets.map(b => {
-                    const hasData = b.tests > 0;
-                    const tier = !hasData ? 'empty' : (b.acc >= 75 ? 'good' : (b.acc >= 50 ? 'mid' : 'bad'));
-                    const heightPct = hasData ? Math.max(8, b.acc) : 6;
-                    const tooltip = hasData
-                        ? `${b.label}: ${b.acc}% accuracy (${b.tests} test${b.tests > 1 ? 's' : ''}, ${b.totalQ} Qs${b.avgSpeed ? `, ${b.avgSpeed}s/Q` : ''})`
-                        : `${b.label}: No tests`;
-                    return `
-                        <div class="trend-bar-col ${b.highlight ? 'is-highlighted' : ''}" title="${escapeHtml(tooltip)}">
-                            <span class="trend-bar-val">${hasData ? `${b.acc}%` : '—'}</span>
-                            <div class="trend-bar-track">
-                                <div class="trend-bar-fill bar-${tier}" style="height: ${heightPct}%;"></div>
-                            </div>
-                            <span class="trend-bar-lbl">${escapeHtml(b.label)}</span>
-                            <span class="trend-bar-sub">${hasData ? `${b.tests}T${b.avgSpeed ? ` · ${b.avgSpeed}s` : ''}` : ''}</span>
+            <div class="trend-split-layout">
+                <div class="trend-svg-panel">
+                    <svg viewBox="0 0 ${W} ${H}" class="trend-svg-chart" preserveAspectRatio="none">
+                        <defs>
+                            <linearGradient id="trendAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stop-color="#6366f1" stop-opacity="0.32" />
+                                <stop offset="100%" stop-color="#6366f1" stop-opacity="0.02" />
+                            </linearGradient>
+                        </defs>
+                        ${gridSvg}
+                        ${activeBuckets.length ? `<line x1="${padL}" y1="${avgY.toFixed(1)}" x2="${W - padR}" y2="${avgY.toFixed(1)}" class="svg-avg-line" />` : ''}
+                        ${areaPath ? `<path d="${areaPath}" fill="url(#trendAreaGrad)" />` : ''}
+                        ${linePath ? `<path d="${linePath}" fill="none" stroke="#6366f1" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round" />` : ''}
+                        ${dotsSvg}
+                    </svg>
+                </div>
+                <div class="trend-insights-panel">
+                    <div class="insight-row">
+                        <span class="insight-icon good"><i class="ph-bold ph-trophy"></i></span>
+                        <div class="insight-body">
+                            <span class="insight-lbl">Peak Performance</span>
+                            <strong class="insight-val">${bestBucket ? `${escapeHtml(bestBucket.label)} (${bestBucket.acc}%)` : '—'}</strong>
                         </div>
-                    `;
-                }).join('')}
+                    </div>
+                    <div class="insight-row">
+                        <span class="insight-icon bad"><i class="ph-bold ph-warning-circle"></i></span>
+                        <div class="insight-body">
+                            <span class="insight-lbl">Lowest Period</span>
+                            <strong class="insight-val">${worstBucket ? `${escapeHtml(worstBucket.label)} (${worstBucket.acc}%)` : '—'}</strong>
+                        </div>
+                    </div>
+                    <div class="insight-row">
+                        <span class="insight-icon info"><i class="ph-bold ph-gauge"></i></span>
+                        <div class="insight-body">
+                            <span class="insight-lbl">Speed Trajectory</span>
+                            <strong class="insight-val">${escapeHtml(speedInsight)}</strong>
+                        </div>
+                    </div>
+                    <div class="insight-row">
+                        <span class="insight-icon purple"><i class="ph-bold ph-check-square-offset"></i></span>
+                        <div class="insight-body">
+                            <span class="insight-lbl">75%+ Target Hit Rate</span>
+                            <strong class="insight-val">${targetHits}/${testsInPeriod.length} tests (${hitRate}%)</strong>
+                        </div>
+                    </div>
+                </div>
             </div>
         `;
     }

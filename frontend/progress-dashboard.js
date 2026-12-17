@@ -82,11 +82,11 @@ const ProgressDashboard = (() => {
         renderNotebook();
     }
 
-    let analyticsTimeframe = 'all'; // 'day' | 'month' | 'year' | 'all'
+    let analyticsTimeframe = 'all'; // 'week' | 'month' | 'year' | 'all'
     let analyticsCursor = new Date();
     let analyticsTopic = 'all';
     let analyticsCompareMode = 'prev'; // 'prev' | 'overall' | 'custom' | 'none'
-    let analyticsCompareCursor = new Date(Date.now() - 86400000);
+    let analyticsCompareCursor = new Date(Date.now() - 7 * 86400000);
     let showAllTestHistory = false;
 
     function getTestTotalQ(t) {
@@ -127,15 +127,14 @@ const ProgressDashboard = (() => {
         const m = cursor.getMonth();
         const d = cursor.getDate();
 
-        if (tf === 'day') {
-            const start = new Date(y, m, d, 0, 0, 0, 0);
+        if (tf === 'week') {
+            const start = new Date(y, m, d - 6, 0, 0, 0, 0);
             const end = new Date(y, m, d, 23, 59, 59, 999);
-            const prevStart = new Date(y, m, d - 1, 0, 0, 0, 0);
-            const prevEnd = new Date(y, m, d - 1, 23, 59, 59, 999);
-            const today = new Date();
-            const isToday = y === today.getFullYear() && m === today.getMonth() && d === today.getDate();
-            const label = isToday ? `Today (${start.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })})` : start.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
-            return { start, end, prevStart, prevEnd, label, prevLabel: 'prev day' };
+            const prevStart = new Date(y, m, d - 13, 0, 0, 0, 0);
+            const prevEnd = new Date(y, m, d - 7, 23, 59, 59, 999);
+            const sLbl = start.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+            const eLbl = end.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+            return { start, end, prevStart, prevEnd, label: `${sLbl} – ${eLbl}`, prevLabel: 'prev 7 days' };
         }
         if (tf === 'month') {
             const start = new Date(y, m, 1, 0, 0, 0, 0);
@@ -186,8 +185,8 @@ const ProgressDashboard = (() => {
 
     function setTimeframe(tf) {
         analyticsTimeframe = tf;
-        if (tf === 'day') {
-            analyticsCompareCursor = new Date(analyticsCursor.getFullYear(), analyticsCursor.getMonth(), analyticsCursor.getDate() - 1);
+        if (tf === 'week') {
+            analyticsCompareCursor = new Date(analyticsCursor.getFullYear(), analyticsCursor.getMonth(), analyticsCursor.getDate() - 7);
         } else if (tf === 'month') {
             analyticsCompareCursor = new Date(analyticsCursor.getFullYear(), analyticsCursor.getMonth() - 1, 1);
         } else if (tf === 'year') {
@@ -201,7 +200,7 @@ const ProgressDashboard = (() => {
 
     function shiftPeriod(dir) {
         const d = new Date(analyticsCursor);
-        if (analyticsTimeframe === 'day') d.setDate(d.getDate() + dir);
+        if (analyticsTimeframe === 'week') d.setDate(d.getDate() + dir * 7);
         else if (analyticsTimeframe === 'month') d.setMonth(d.getMonth() + dir);
         else if (analyticsTimeframe === 'year') d.setFullYear(d.getFullYear() + dir);
         analyticsCursor = d;
@@ -215,7 +214,7 @@ const ProgressDashboard = (() => {
 
     function setPeriodFromInput(val) {
         if (!val) return;
-        if (analyticsTimeframe === 'day') {
+        if (analyticsTimeframe === 'week') {
             const [y, m, d] = val.split('-').map(Number);
             if (y && m && d) analyticsCursor = new Date(y, m - 1, d);
         } else if (analyticsTimeframe === 'month') {
@@ -235,7 +234,7 @@ const ProgressDashboard = (() => {
 
     function setCompareCustom(val) {
         if (!val) return;
-        if (analyticsTimeframe === 'day') {
+        if (analyticsTimeframe === 'week') {
             const [y, m, d] = val.split('-').map(Number);
             if (y && m && d) analyticsCompareCursor = new Date(y, m - 1, d);
         } else if (analyticsTimeframe === 'month') {
@@ -284,7 +283,7 @@ const ProgressDashboard = (() => {
 
         if (periodNav) periodNav.style.display = analyticsTimeframe === 'all' ? 'none' : 'flex';
         if (dateIn) {
-            dateIn.style.display = analyticsTimeframe === 'day' ? 'inline-block' : 'none';
+            dateIn.style.display = analyticsTimeframe === 'week' ? 'inline-block' : 'none';
             dateIn.value = fmtDateInput(analyticsCursor);
         }
         if (monthIn) {
@@ -310,7 +309,7 @@ const ProgressDashboard = (() => {
         const showCustom = analyticsCompareMode === 'custom' && analyticsTimeframe !== 'all';
         if (customWrap) customWrap.style.display = showCustom ? 'flex' : 'none';
         if (cmpDate) {
-            cmpDate.style.display = showCustom && analyticsTimeframe === 'day' ? 'inline-block' : 'none';
+            cmpDate.style.display = showCustom && analyticsTimeframe === 'week' ? 'inline-block' : 'none';
             cmpDate.value = fmtDateInput(analyticsCompareCursor);
         }
         if (cmpMonth) {
@@ -332,56 +331,50 @@ const ProgressDashboard = (() => {
 
         let buckets = [];
 
-        if (tf === 'day') {
-            if (testsInPeriod.length >= 2) {
-                if (titleEl) titleEl.textContent = 'Attempt-by-Attempt Progress (Selected Day)';
-                if (subEl) subEl.textContent = 'Chronological accuracy across each attempt on this day';
-                const sorted = [...testsInPeriod].sort((a, b) => new Date(a.completedAt || 0) - new Date(b.completedAt || 0));
-                buckets = sorted.map((t, idx) => {
-                    const agg = computeAggregate([t]);
-                    const dt = new Date(t.completedAt || 0);
-                    return {
-                        label: dt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) || `#${idx + 1}`,
-                        acc: agg.acc,
-                        tests: 1,
-                        totalQ: agg.total,
-                        avgSpeed: agg.avgSpeed,
-                        highlight: true
-                    };
+        if (tf === 'week') {
+            if (titleEl) titleEl.textContent = 'Last 7 Days Accuracy Trajectory';
+            if (subEl) subEl.textContent = 'Day-by-day performance for the 7-day window ending on selected date';
+            for (let i = 6; i >= 0; i--) {
+                const d = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() - i);
+                const s = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0);
+                const e = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
+                const dayTests = filterByBounds(allTopicTests, s, e);
+                const agg = computeAggregate(dayTests);
+                buckets.push({
+                    label: d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }),
+                    acc: agg.acc,
+                    tests: agg.tests,
+                    totalQ: agg.total,
+                    avgSpeed: agg.avgSpeed,
+                    highlight: i === 0
                 });
-            } else {
-                if (titleEl) titleEl.textContent = '7-Day Rolling Accuracy Window';
-                if (subEl) subEl.textContent = 'Daily accuracy leading up to the selected date';
-                for (let i = 6; i >= 0; i--) {
-                    const d = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() - i);
-                    const s = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0);
-                    const e = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
-                    const dayTests = filterByBounds(allTopicTests, s, e);
-                    const agg = computeAggregate(dayTests);
-                    buckets.push({
-                        label: d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }),
-                        acc: agg.acc,
-                        tests: agg.tests,
-                        totalQ: agg.total,
-                        avgSpeed: agg.avgSpeed,
-                        highlight: i === 0
-                    });
-                }
             }
         } else if (tf === 'month') {
-            if (titleEl) titleEl.textContent = 'Day-by-Day Monthly Progress';
-            if (subEl) subEl.textContent = 'Accuracy across every active study day in this month';
-            const dayMap = {};
-            const sorted = [...testsInPeriod].sort((a, b) => new Date(a.completedAt || 0) - new Date(b.completedAt || 0));
-            sorted.forEach(t => {
-                const dt = new Date(t.completedAt || 0);
-                const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
-                if (!dayMap[key]) dayMap[key] = { label: dt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }), list: [] };
-                dayMap[key].list.push(t);
-            });
-            buckets = Object.values(dayMap).map(g => {
-                const agg = computeAggregate(g.list);
-                return { label: g.label, acc: agg.acc, tests: agg.tests, totalQ: agg.total, avgSpeed: agg.avgSpeed };
+            const monthLabel = cursor.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+            if (titleEl) titleEl.textContent = `Weekly Breakdown (${monthLabel})`;
+            if (subEl) subEl.textContent = 'Week 1 to Week 5 performance summary inside the selected month';
+            const yr = cursor.getFullYear();
+            const mo = cursor.getMonth();
+            const daysInMonth = new Date(yr, mo + 1, 0).getDate();
+            const weekRanges = [
+                [1, 7],
+                [8, 14],
+                [15, 21],
+                [22, 28],
+                ...(daysInMonth > 28 ? [[29, daysInMonth]] : [])
+            ];
+            buckets = weekRanges.map(([startDay, endDay], idx) => {
+                const s = new Date(yr, mo, startDay, 0, 0, 0, 0);
+                const e = new Date(yr, mo, endDay, 23, 59, 59, 999);
+                const wTests = filterByBounds(testsInPeriod, s, e);
+                const agg = computeAggregate(wTests);
+                return {
+                    label: `W${idx + 1} (${startDay}–${endDay})`,
+                    acc: agg.acc,
+                    tests: agg.tests,
+                    totalQ: agg.total,
+                    avgSpeed: agg.avgSpeed
+                };
             });
         } else if (tf === 'year') {
             if (titleEl) titleEl.textContent = `Month-by-Month Trajectory (${cursor.getFullYear()})`;
@@ -396,10 +389,21 @@ const ProgressDashboard = (() => {
                 return { label: mName, acc: agg.acc, tests: agg.tests, totalQ: agg.total, avgSpeed: agg.avgSpeed };
             });
         } else {
-            if (titleEl) titleEl.textContent = 'Overall Progress Trajectory';
-            if (subEl) subEl.textContent = 'Chronological accuracy trend across all logged tests';
-            const monthMap = {};
+            if (titleEl) titleEl.textContent = 'All-Time Average vs Recent Progress';
+            if (subEl) subEl.textContent = 'Overall average compared with your recent sessions and monthly averages';
             const sorted = [...testsInPeriod].sort((a, b) => new Date(a.completedAt || 0) - new Date(b.completedAt || 0));
+            const allAgg = computeAggregate(sorted);
+            if (allAgg.tests > 0) {
+                buckets.push({
+                    label: 'All Avg',
+                    acc: allAgg.acc,
+                    tests: allAgg.tests,
+                    totalQ: allAgg.total,
+                    avgSpeed: allAgg.avgSpeed,
+                    highlight: true
+                });
+            }
+            const monthMap = {};
             sorted.forEach(t => {
                 const dt = new Date(t.completedAt || 0);
                 const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
@@ -407,23 +411,20 @@ const ProgressDashboard = (() => {
                 monthMap[key].list.push(t);
             });
             const monthVals = Object.values(monthMap);
-            if (monthVals.length <= 1 && sorted.length >= 2) {
-                // If all tests are in the same month, show per-test chronological bars
-                buckets = sorted.slice(-14).map((t, idx) => {
-                    const agg = computeAggregate([t]);
-                    const dt = new Date(t.completedAt || 0);
-                    return {
-                        label: `${dt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`,
-                        acc: agg.acc,
-                        tests: 1,
-                        totalQ: agg.total,
-                        avgSpeed: agg.avgSpeed
-                    };
-                });
-            } else {
-                buckets = monthVals.map(g => {
-                    const agg = computeAggregate(g.list);
-                    return { label: g.label, acc: agg.acc, tests: agg.tests, totalQ: agg.total, avgSpeed: agg.avgSpeed };
+            monthVals.slice(-6).forEach(g => {
+                const agg = computeAggregate(g.list);
+                buckets.push({ label: g.label, acc: agg.acc, tests: agg.tests, totalQ: agg.total, avgSpeed: agg.avgSpeed });
+            });
+            if (sorted.length > 0) {
+                const recent5 = sorted.slice(-Math.min(5, sorted.length));
+                const recentAgg = computeAggregate(recent5);
+                buckets.push({
+                    label: `Recent ${recent5.length}`,
+                    acc: recentAgg.acc,
+                    tests: recentAgg.tests,
+                    totalQ: recentAgg.total,
+                    avgSpeed: recentAgg.avgSpeed,
+                    highlight: true
                 });
             }
         }

@@ -167,7 +167,21 @@ const ProgressDashboard = (() => {
         });
     }
 
-    function formatDeltaBadge(el, diff, suffix = '', higherIsBetter = true, zeroText = 'No change') {
+    function normalizeTopicInfo(rawTopic = '') {
+        let clean = extractCleanTopic(rawTopic || 'General')
+            .replace(/\s+and\s+/gi, ' & ')
+            .replace(/\s*=\s*/g, ' - ')
+            .replace(/\s*-\s*/g, ' - ')
+            .replace(/\bintrest\b/gi, 'Interest')
+            .replace(/\bcalender\b/gi, 'Calendar')
+            .replace(/\s+/g, ' ')
+            .trim();
+        if (/^si$/i.test(clean)) clean = 'Simple Interest';
+        if (!clean) clean = 'General';
+        return { key: clean.toLowerCase(), label: clean };
+    }
+
+    function formatDeltaBadge(el, diff, suffix = '', higherIsBetter = true, zeroText = 'Steady') {
         if (!el) return;
         if (diff === null || diff === undefined || Number.isNaN(diff)) {
             el.textContent = '';
@@ -180,6 +194,11 @@ const ProgressDashboard = (() => {
             return;
         }
         const improved = higherIsBetter ? diff > 0 : diff < 0;
+        if (!higherIsBetter && suffix === 's') {
+            el.textContent = diff < 0 ? `${Math.abs(diff)}s faster` : `${Math.abs(diff)}s slower`;
+            el.className = `kpi-delta ${improved ? 'delta-up' : 'delta-down'}`;
+            return;
+        }
         const arrow = diff > 0 ? '▲' : '▼';
         const absVal = Math.abs(diff);
         el.textContent = `${arrow} ${diff > 0 && higherIsBetter ? '+' : ''}${higherIsBetter ? diff : absVal}${suffix}`;
@@ -655,13 +674,18 @@ const ProgressDashboard = (() => {
         byId('dashboard-content').style.display = eligibleTests.length ? 'block' : 'none';
         if (!eligibleTests.length) return;
 
-        // Populate Topic Filter Dropdown dynamically
+        // Populate Topic Filter Dropdown dynamically (merged & typo-normalized)
         const topicSelect = byId('analytics-topic-filter');
-        const uniqueTopics = [...new Set(eligibleTests.map(t => t.topic || 'General'))].sort();
+        const topicOptionMap = {};
+        eligibleTests.forEach(t => {
+            const info = normalizeTopicInfo(t.topic || 'General');
+            if (!topicOptionMap[info.key]) topicOptionMap[info.key] = info.label;
+        });
+        const sortedTopicEntries = Object.entries(topicOptionMap).sort((a, b) => a[1].localeCompare(b[1]));
         if (topicSelect) {
             topicSelect.innerHTML = `<option value="all">All Topics (${eligibleTests.length})</option>` +
-                uniqueTopics.map(top => `<option value="${escapeHtml(top)}">${escapeHtml(top)}</option>`).join('');
-            if (analyticsTopic !== 'all' && !uniqueTopics.includes(analyticsTopic)) {
+                sortedTopicEntries.map(([k, lbl]) => `<option value="${escapeHtml(k)}">${escapeHtml(lbl)}</option>`).join('');
+            if (analyticsTopic !== 'all' && !topicOptionMap[analyticsTopic]) {
                 analyticsTopic = 'all';
             }
             topicSelect.value = analyticsTopic;
@@ -674,15 +698,17 @@ const ProgressDashboard = (() => {
         syncPeriodPickers(eligibleTests);
         const bounds = getPeriodBounds(analyticsTimeframe, analyticsCursor);
 
-        // Filter by topic first, then by period
+        // Filter by normalized topic first, then by period
         const topicFiltered = analyticsTopic === 'all'
             ? eligibleTests
-            : eligibleTests.filter(t => (t.topic || 'General') === analyticsTopic);
+            : eligibleTests.filter(t => normalizeTopicInfo(t.topic || 'General').key === analyticsTopic);
 
         const tests = filterByBounds(topicFiltered, bounds.start, bounds.end);
 
         // Comparison logic based on analyticsCompareMode ('prev' | 'overall' | 'custom' | 'none')
         let currentAgg = computeAggregate(tests);
+        let compareBaseAgg = currentAgg;
+        let compareBaseLabel = bounds.label;
         let prevAgg = null;
         let compareLabel = bounds.prevLabel;
         let accDiff = null;
@@ -715,11 +741,12 @@ const ProgressDashboard = (() => {
                     const mid = Math.floor(chronological.length / 2);
                     const earlierHalf = chronological.slice(0, mid);
                     const recentHalf = chronological.slice(mid);
-                    const recentAgg = computeAggregate(recentHalf);
+                    compareBaseAgg = computeAggregate(recentHalf);
+                    compareBaseLabel = `Recent ${recentHalf.length}`;
                     prevAgg = computeAggregate(earlierHalf);
-                    compareLabel = 'earlier attempts';
-                    accDiff = recentAgg.acc - prevAgg.acc;
-                    speedDiff = (recentAgg.avgSpeed > 0 && prevAgg.avgSpeed > 0) ? (recentAgg.avgSpeed - prevAgg.avgSpeed) : null;
+                    compareLabel = `Earlier ${earlierHalf.length}`;
+                    accDiff = compareBaseAgg.acc - prevAgg.acc;
+                    speedDiff = (compareBaseAgg.avgSpeed > 0 && prevAgg.avgSpeed > 0) ? (compareBaseAgg.avgSpeed - prevAgg.avgSpeed) : null;
                 }
             } else {
                 const prevTests = filterByBounds(topicFiltered, bounds.prevStart, bounds.prevEnd);
@@ -762,21 +789,21 @@ const ProgressDashboard = (() => {
                 verdictTitle.textContent = `No Tests Logged for ${bounds.label}`;
                 verdictSub.textContent = 'Pick another date/month/year above or switch to All Time to inspect your progress.';
             } else if (accDiff !== null && prevAgg) {
-                const sideBySide = `${bounds.label}: ${currentAgg.acc}% (${currentAgg.avgSpeed || 0}s/Q) vs ${compareLabel}: ${prevAgg.acc}% (${prevAgg.avgSpeed || 0}s/Q)`;
+                const sideBySide = `${compareBaseLabel}: ${compareBaseAgg.acc}% (${compareBaseAgg.avgSpeed || 0}s/Q) vs ${compareLabel}: ${prevAgg.acc}% (${prevAgg.avgSpeed || 0}s/Q)`;
                 if (accDiff > 0) {
                     verdictEl.className = 'analytics-verdict-banner verdict-up';
                     verdictEl.querySelector('.verdict-icon').innerHTML = '<i class="ph-bold ph-trend-up"></i>';
-                    verdictTitle.textContent = `Accuracy is ${currentAgg.acc}% (up ${accDiff}% from ${prevAgg.acc}% in ${compareLabel})`;
+                    verdictTitle.textContent = `Accuracy is ${compareBaseAgg.acc}% (up ${accDiff}% from ${prevAgg.acc}% in ${compareLabel})`;
                     verdictSub.textContent = sideBySide;
                 } else if (accDiff < 0) {
                     verdictEl.className = 'analytics-verdict-banner verdict-down';
                     verdictEl.querySelector('.verdict-icon').innerHTML = '<i class="ph-bold ph-trend-down"></i>';
-                    verdictTitle.textContent = `Accuracy is ${currentAgg.acc}% (down ${Math.abs(accDiff)}% from ${prevAgg.acc}% in ${compareLabel})`;
+                    verdictTitle.textContent = `Accuracy is ${compareBaseAgg.acc}% (down ${Math.abs(accDiff)}% from ${prevAgg.acc}% in ${compareLabel})`;
                     verdictSub.textContent = sideBySide;
                 } else {
                     verdictEl.className = 'analytics-verdict-banner verdict-neutral';
                     verdictEl.querySelector('.verdict-icon').innerHTML = '<i class="ph-bold ph-equals"></i>';
-                    verdictTitle.textContent = `Accuracy is steady at ${currentAgg.acc}% (same as ${compareLabel})`;
+                    verdictTitle.textContent = `Accuracy is steady at ${compareBaseAgg.acc}% (same as ${compareLabel})`;
                     verdictSub.textContent = sideBySide;
                 }
             } else {
@@ -792,19 +819,19 @@ const ProgressDashboard = (() => {
         // Render Trend Chart
         renderTrendChart(analyticsTimeframe, tests, analyticsCursor, topicFiltered);
 
-        // Render Topic-Wise Mastery with per-topic Improvement / Downgrade trend
+        // Render Topic-Wise Mastery with merged/normalized topics
         const topics = {};
         tests.forEach(t => {
-            const topName = t.topic || 'General';
-            if (!topics[topName]) topics[topName] = [];
-            topics[topName].push(t);
+            const info = normalizeTopicInfo(t.topic || 'General');
+            if (!topics[info.key]) topics[info.key] = { label: info.label, rawTopic: t.topic || 'General', list: [] };
+            topics[info.key].list.push(t);
         });
 
         const topicSummaryEl = byId('topic-summary');
         if (!tests.length) {
             topicSummaryEl.innerHTML = `<div class="trend-empty-state" style="grid-column: 1 / -1;">No topic breakdown for ${escapeHtml(bounds.label)}.</div>`;
         } else {
-            topicSummaryEl.innerHTML = Object.entries(topics).map(([topic, tList]) => {
+            topicSummaryEl.innerHTML = Object.values(topics).map(({ label, rawTopic, list: tList }) => {
                 const agg = computeAggregate(tList);
                 let badgeClass = 'status-good';
                 if (agg.acc < 50) badgeClass = 'status-bad';
@@ -823,15 +850,14 @@ const ProgressDashboard = (() => {
                     else topicTrendHtml = `<span class="topic-trend-pill neutral">Steady</span>`;
                 }
 
-                const subjLabel = detectSubject(topic);
-                const cleanTopicLabel = extractCleanTopic(topic);
+                const subjLabel = detectSubject(rawTopic);
 
                 return `
                 <div class="modern-topic-card">
                     <div class="topic-card-header">
                         <div class="topic-title-box">
                             <span class="topic-tag-pill">${escapeHtml(subjLabel)}</span>
-                            <h4>${escapeHtml(cleanTopicLabel)}</h4>
+                            <h4>${escapeHtml(label)}</h4>
                         </div>
                         <div class="topic-badges-col">
                             <span class="topic-acc-badge ${badgeClass}">${agg.acc}%</span>

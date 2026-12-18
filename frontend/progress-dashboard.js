@@ -20,30 +20,32 @@ const ProgressDashboard = (() => {
         await renderDashboard();
     }
 
-    /* ── Helper: Check if test / mistake is AI Mock or Document Shuffle ── */
+    /* ── Helper: Check if test is Mock / Subject / Mistake test (exclude pure Calc Speed drills) ── */
     function isMockTestEligible(test = {}) {
-        const topic = (test.topic || '').toLowerCase();
-        const src = (test.sourceName || '').toLowerCase();
+        const topic = (test.topic || '').toLowerCase().trim();
+        const src = (test.sourceName || '').toLowerCase().trim();
 
-        // 1. Document Shuffle tests
-        if (topic.includes('document shuffle') || src.includes('document shuffle') || topic.includes('doc shuffle')) {
+        // Always include Document Shuffle, PDF/DOCX uploads, AI Mocks, and Mistake drills/retests
+        if (
+            topic.includes('document shuffle') || src.includes('document shuffle') || topic.includes('doc shuffle') ||
+            src.endsWith('.pdf') || src.endsWith('.docx') || src.includes('.pdf') || src.includes('.docx') ||
+            topic.includes('ai mock') || src.includes('ai mock') || topic.includes('pdf mock') || src.includes('pdf mock') ||
+            topic.includes('mock drill') || topic.includes('mistake') || src.includes('mistake')
+        ) {
             return true;
         }
 
-        // 2. AI Mock Tests generated from files (.pdf, .docx, file uploads)
-        if (src.endsWith('.pdf') || src.endsWith('.docx') || src.includes('.pdf') || src.includes('.docx')) {
-            return true;
-        }
-        if (topic.includes('ai mock') || src.includes('ai mock') || topic.includes('pdf mock') || src.includes('pdf mock') || topic.includes('mock drill') || topic.includes('mistake')) {
-            return true;
-        }
+        // Exclude pure Speed Math / Calculation drills (they belong in Calc Speed tab)
+        if (src.includes('speed drill')) return false;
+        const calcTopics = [
+            'addition', 'subtraction', 'multiplication', 'division',
+            'square', 'cube', 'square root', 'squareroot', 'tables',
+            'percenttofraction', 'fractiontopercent', 'percent → fraction', 'fraction → %',
+            'big calculation', 'big calculations', 'mixed calculation', 'speed math', 'mental math'
+        ];
+        if (calcTopics.includes(topic)) return false;
 
-        // 3. Subject-based tests (Maths, Reasoning, custom topic)
-        if (topic.startsWith('maths') || topic.startsWith('reasoning') || topic.includes('—') || topic.includes(' - ')) {
-            return true;
-        }
-
-        return false;
+        return true;
     }
 
     function isMistakeNotebookEligible(mistake = {}) {

@@ -162,7 +162,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const activeBtn = document.querySelector('#doc-shuffle-duration-group .mode-btn.active');
         let durationMinutes = activeBtn ? parseInt(activeBtn.dataset.val) : 20;
-        if (activeBtn && activeBtn.dataset.val === 'custom') {
+        let isStopwatch = false;
+        if (activeBtn && activeBtn.dataset.val === 'stopwatch') {
+            isStopwatch = true;
+            durationMinutes = 0;
+        } else if (activeBtn && activeBtn.dataset.val === 'custom') {
             const customVal = parseInt(document.getElementById('doc-custom-minutes').value);
             durationMinutes = (customVal > 0 && customVal <= 180) ? customVal : 20;
         }
@@ -220,6 +224,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const sourceName = selectedFile.name;
             clearFile();
 
+            QuizEngine.state.timerMode = isStopwatch ? 'stopwatch' : 'countdown';
             QuizEngine.startQuiz(formattedQuestions, durationMinutes, {
                 trackProgress: true,
                 topic:         finalTopic,

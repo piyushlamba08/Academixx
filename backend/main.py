@@ -509,6 +509,99 @@ def clean_database_data(db: Session = Depends(get_db)):
         raise HTTPException(status_code=500, detail=f"Failed to wipe data: {str(e)}")
 
 
+def _backend_answers_match(user_answer: str, correct_answer: str) -> bool:
+    import re
+    def norm(val):
+        s = re.sub(r"<[^>]+>", " ", str(val or ""))
+        s = re.sub(r"^\s*(?:option\s*)?[\(\[]?[a-d][\)\].:-]\s*", "", s, flags=re.I)
+        return re.sub(r"\s+", " ", s).strip().lower()
+
+    u = norm(user_answer)
+    c = norm(correct_answer)
+    if not u or not c:
+        return False
+    if u == c:
+        return True
+
+    def loose(s):
+        s = re.sub(r"(\d),(?=\d{3}\b)", r"\1", s)
+        s = re.sub(r"(\d)\s*%", r"\1", s)
+        s = re.sub(r"[₹$€]\s*", "", s)
+        s = re.sub(r"\b(?:rs\.?|rupees|inr)\b", "", s)
+        s = re.sub(r"\byears?\b|\byrs?\b", "years", s)
+        s = re.sub(r"\bmonths?\b|\bmos?\b", "months", s)
+        s = re.sub(r"\bdays?\b", "days", s)
+        s = re.sub(r"\bhours?\b|\bhrs?\b", "hours", s)
+        s = re.sub(r"\bminutes?\b|\bmins?\b", "minutes", s)
+        s = re.sub(r"\bseconds?\b|\bsecs?\b", "seconds", s)
+        s = re.sub(r"\bkmph\b|\bkm/h\b", "km/h", s)
+        s = re.sub(r"\bmps\b|\bm/s\b", "m/s", s)
+        s = re.sub(r"\s*([:=,/])\s*", r"\1", s)
+        s = re.sub(r"\.+$", "", s)
+        return re.sub(r"\s+", " ", s).strip()
+
+    ul, cl = loose(u), loose(c)
+    if ul == cl:
+        return True
+
+    if not re.search(r"[a-z]", ul) or not re.search(r"[a-z]", cl):
+        u_nums = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", ul)]
+        c_nums = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", cl)]
+        if u_nums and len(u_nums) == len(c_nums) and all(abs(a - b) < 1e-6 for a, b in zip(u_nums, c_nums)):
+            return True
+    return False
+
+
+@app.post("/api/progress/recalibrate")
+def recalibrate_old_tests(db: Session = Depends(get_db)):
+    """
+    Re-evaluate old TestQuestion results using updated unit/format matching
+    and sync Test correct_count, wrong_count, skipped_count, total, and score.
+    """
+    tests = db.query(db_models.Test).options(selectinload(db_models.Test.questions)).all()
+    fixed_questions = 0
+    fixed_tests = 0
+
+    for t in tests:
+        c = w = s = 0
+        for q in t.questions:
+            if not q.user_answer or not str(q.user_answer).strip():
+                new_res = "skipped"
+            elif _backend_answers_match(q.user_answer, q.correct_answer):
+                new_res = "correct"
+            else:
+                new_res = "wrong"
+
+            if q.result != new_res:
+                q.result = new_res
+                fixed_questions += 1
+                if new_res == "correct":
+                    m_key = f"{q.question}|{q.correct_answer}".lower()
+                    m = db.query(db_models.Mistake).filter(db_models.Mistake.key == m_key).first()
+                    if m and m.active:
+                        m.active = False
+                        m.last_result = "correct"
+
+            if new_res == "correct":
+                c += 1
+            elif new_res == "wrong":
+                w += 1
+            else:
+                s += 1
+
+        new_total = len(t.questions) if t.questions else t.total
+        if (t.correct_count, t.wrong_count, t.skipped_count, t.total) != (c, w, s, new_total):
+            t.correct_count = c
+            t.wrong_count = w
+            t.skipped_count = s
+            t.total = new_total
+            t.score = float(c)
+            fixed_tests += 1
+
+    db.commit()
+    return {"status": "ok", "tests_updated": fixed_tests, "questions_fixed": fixed_questions}
+
+
 # ── Syllabus Progress Endpoints (Cross-Device Cloud Sync) ──
 
 @app.get("/api/progress/syllabus", response_model=SyllabusOut)

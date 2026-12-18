@@ -114,12 +114,13 @@ const ProgressDashboard = (() => {
             }
         });
 
-        const acc = total > 0 ? Math.min(100, Math.round((correct / total) * 100)) : 0;
+        const attempted = correct + wrong;
+        const acc = attempted > 0 ? Math.min(100, Math.round((correct / attempted) * 100)) : 0;
         const avgSpeed = qTimeCount > 0
             ? Math.round(qTimeSum / qTimeCount)
-            : (total > 0 && duration > 0 ? Math.round(duration / total) : 0);
+            : (attempted > 0 && duration > 0 ? Math.round(duration / attempted) : (total > 0 && duration > 0 ? Math.round(duration / total) : 0));
 
-        return { tests: list.length, correct, wrong, skipped, total, duration, acc, avgSpeed };
+        return { tests: list.length, correct, wrong, skipped, attempted, total, duration, acc, avgSpeed };
     }
 
     function getPeriodBounds(tf, cursor) {
@@ -581,8 +582,10 @@ const ProgressDashboard = (() => {
         }
 
         const targetHits = testsInPeriod.filter(t => {
-            const tq = getTestTotalQ(t);
-            return tq > 0 && ((Number(t.correctCount) || 0) / tq) >= 0.75;
+            const c = Number(t.correctCount) || 0;
+            const w = Number(t.wrongCount) || 0;
+            const att = c + w;
+            return att > 0 && (c / att) >= 0.75;
         }).length;
         const hitRate = testsInPeriod.length ? Math.round((targetHits / testsInPeriod.length) * 100) : 0;
 
@@ -853,7 +856,10 @@ const ProgressDashboard = (() => {
             const cardsHtml = visibleHistory.map(t => {
                 const totalQ = getTestTotalQ(t);
                 const correct = Number(t.correctCount) || 0;
-                const acc = totalQ > 0 ? Math.min(100, Math.round((correct / totalQ) * 100)) : 0;
+                const wrong = Number(t.wrongCount) || 0;
+                const skipped = Number(t.skippedCount) || 0;
+                const attempted = correct + wrong;
+                const acc = attempted > 0 ? Math.min(100, Math.round((correct / attempted) * 100)) : 0;
                 const topicName = escapeHtml(t.topic || 'Mock Drill');
                 const dateStr = formatDate(t.completedAt);
                 const timeStr = formatTime(t.durationSeconds);

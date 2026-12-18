@@ -692,7 +692,8 @@ const QuizEngine = {
         if (statSkipped) statSkipped.textContent = skippedCount;
         if (statTime) statTime.textContent = timeString;
 
-        const accuracy = scoredTotal > 0 ? Math.round((correctCount / scoredTotal) * 100) : 0;
+        const attemptedCount = correctCount + wrongCount;
+        const accuracy = attemptedCount > 0 ? Math.round((correctCount / attemptedCount) * 100) : 0;
         if (statAccuracy) statAccuracy.textContent = `${accuracy}%`;
 
         const statStreak = document.getElementById('stat-streak');
@@ -1083,7 +1084,9 @@ const QuizEngine = {
         document.getElementById('stat-correct').textContent = test.correctCount;
         document.getElementById('stat-wrong').textContent = test.wrongCount;
         document.getElementById('stat-skipped').textContent = test.skippedCount;
-        document.getElementById('stat-accuracy').textContent = `${Math.round(test.correctCount / test.total * 100)}%`;
+        const storedAttempted = (Number(test.correctCount) || 0) + (Number(test.wrongCount) || 0);
+        const storedAcc = storedAttempted > 0 ? Math.round((Number(test.correctCount) / storedAttempted) * 100) : 0;
+        document.getElementById('stat-accuracy').textContent = `${storedAcc}%`;
         document.getElementById('stat-time').textContent = `${Math.floor(test.durationSeconds / 60)}:${String(test.durationSeconds % 60).padStart(2, '0')}`;
         test.questions.forEach((q, idx) => this.appendReviewRow({ ...q, isCorrect: q.result === 'correct' }, q.number || idx + 1));
         this.showScreen(this.els.resultScreen);

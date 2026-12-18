@@ -1943,9 +1943,12 @@
             let accuracyPct = 0;
             let accuracyText = '--';
             if (tests.length) {
-                const totals = tests.reduce((a, t) => ({ correct: a.correct + t.correctCount, total: a.total + t.total }), { correct: 0, total: 0 });
-                if (totals.total) {
-                    accuracyPct = Math.round((totals.correct / totals.total) * 100);
+                const totals = tests.reduce((a, t) => ({
+                    correct: a.correct + (Number(t.correctCount) || 0),
+                    attempted: a.attempted + (Number(t.correctCount) || 0) + (Number(t.wrongCount) || 0)
+                }), { correct: 0, attempted: 0 });
+                if (totals.attempted) {
+                    accuracyPct = Math.round((totals.correct / totals.attempted) * 100);
                     accuracyText = `${accuracyPct}%`;
                 }
             }

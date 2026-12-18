@@ -75,11 +75,48 @@ document.addEventListener('DOMContentLoaded', () => {
         els.errorMsg.classList.add('active');
     }
 
+    function populatePdfTopics(subjectName) {
+        const selectEl = document.getElementById('pdf-topic-select');
+        const customInput = document.getElementById('pdf-topic-input');
+        if (!selectEl) return;
+
+        const keyMap = { maths: 'MATHS', reasoning: 'REASONING', english: 'ENGLISH', 'gk/gs': 'GK_GS' };
+        const dataKey = keyMap[(subjectName || 'Maths').toLowerCase()] || 'MATHS';
+        const subj = (typeof SYLLABUS_DATA !== 'undefined') ? SYLLABUS_DATA[dataKey] : null;
+
+        let html = '';
+        if (subj && Array.isArray(subj.parts)) {
+            html = subj.parts.map(part => {
+                const opts = (part.topics || []).map(t => `<option value="${t.replace(/"/g, '&quot;')}">${t}</option>`).join('');
+                return `<optgroup label="${part.title.replace(/"/g, '&quot;')}">${opts}</optgroup>`;
+            }).join('');
+        }
+        html += `<option value="__custom__">+ Custom Topic...</option>`;
+        selectEl.innerHTML = html;
+
+        if (customInput) customInput.style.display = 'none';
+    }
+
+    const pdfTopicSel = document.getElementById('pdf-topic-select');
+    const pdfCustomIn = document.getElementById('pdf-topic-input');
+    if (pdfTopicSel && pdfCustomIn) {
+        pdfTopicSel.addEventListener('change', () => {
+            if (pdfTopicSel.value === '__custom__') {
+                pdfCustomIn.style.display = 'block';
+                pdfCustomIn.focus();
+            } else {
+                pdfCustomIn.style.display = 'none';
+            }
+        });
+    }
+    populatePdfTopics('Maths');
+
     // Subject toggle — PDF Mock
     document.querySelectorAll('#pdf-subject-group .mode-btn').forEach(btn => {
         btn.addEventListener('click', () => {
             document.querySelectorAll('#pdf-subject-group .mode-btn').forEach(b => b.classList.remove('active'));
             btn.classList.add('active');
+            populatePdfTopics(btn.dataset.subject || btn.textContent.trim());
         });
     });
 
@@ -161,8 +198,11 @@ document.addEventListener('DOMContentLoaded', () => {
             QuizEngine.state.negativeMarking = document.getElementById('pdf-negative').checked;
             const activeSubBtn = document.querySelector('#pdf-subject-group .mode-btn.active');
             const subject = activeSubBtn ? (activeSubBtn.dataset.subject || activeSubBtn.textContent.trim()) : 'Maths';
+            const topicSelect = document.getElementById('pdf-topic-select');
             const topicInput = document.getElementById('pdf-topic-input');
-            const rawTopic = topicInput ? topicInput.value.trim() : '';
+            const rawTopic = (topicSelect && topicSelect.value !== '__custom__')
+                ? topicSelect.value.trim()
+                : (topicInput ? topicInput.value.trim() : '');
             const finalTopic = rawTopic ? `${subject} — ${rawTopic}` : `${subject} Drill`;
 
             QuizEngine.startQuiz(formattedQuestions, durationMinutes, {

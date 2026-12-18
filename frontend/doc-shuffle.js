@@ -91,12 +91,49 @@ document.addEventListener('DOMContentLoaded', () => {
         els.errorMsg.classList.remove('active');
     }
 
+    function populateShuffleTopics(subjectName) {
+        const selectEl = document.getElementById('doc-shuffle-topic-select');
+        const customInput = document.getElementById('doc-shuffle-topic-input');
+        if (!selectEl) return;
+
+        const keyMap = { maths: 'MATHS', reasoning: 'REASONING', english: 'ENGLISH', 'gk/gs': 'GK_GS' };
+        const dataKey = keyMap[(subjectName || 'Maths').toLowerCase()] || 'MATHS';
+        const subj = (typeof SYLLABUS_DATA !== 'undefined') ? SYLLABUS_DATA[dataKey] : null;
+
+        let html = '';
+        if (subj && Array.isArray(subj.parts)) {
+            html = subj.parts.map(part => {
+                const opts = (part.topics || []).map(t => `<option value="${t.replace(/"/g, '&quot;')}">${t}</option>`).join('');
+                return `<optgroup label="${part.title.replace(/"/g, '&quot;')}">${opts}</optgroup>`;
+            }).join('');
+        }
+        html += `<option value="__custom__">+ Custom Topic...</option>`;
+        selectEl.innerHTML = html;
+
+        if (customInput) customInput.style.display = 'none';
+    }
+
+    const shuffleTopicSel = document.getElementById('doc-shuffle-topic-select');
+    const shuffleCustomIn = document.getElementById('doc-shuffle-topic-input');
+    if (shuffleTopicSel && shuffleCustomIn) {
+        shuffleTopicSel.addEventListener('change', () => {
+            if (shuffleTopicSel.value === '__custom__') {
+                shuffleCustomIn.style.display = 'block';
+                shuffleCustomIn.focus();
+            } else {
+                shuffleCustomIn.style.display = 'none';
+            }
+        });
+    }
+    populateShuffleTopics('Maths');
+
     /* ── Mode-btn toggle for subject ── */
     document.querySelectorAll('#doc-shuffle-subject-group .mode-btn').forEach(btn => {
         btn.addEventListener('click', () => {
             document.querySelectorAll('#doc-shuffle-subject-group .mode-btn')
                 .forEach(b => b.classList.remove('active'));
             btn.classList.add('active');
+            populateShuffleTopics(btn.dataset.subject || btn.textContent.trim());
         });
     });
 
@@ -173,8 +210,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const activeSubBtn = document.querySelector('#doc-shuffle-subject-group .mode-btn.active');
             const subject = activeSubBtn ? (activeSubBtn.dataset.subject || activeSubBtn.textContent.trim()) : 'Maths';
+            const topicSelect = document.getElementById('doc-shuffle-topic-select');
             const topicInput = document.getElementById('doc-shuffle-topic-input');
-            const rawTopic = topicInput ? topicInput.value.trim() : '';
+            const rawTopic = (topicSelect && topicSelect.value !== '__custom__')
+                ? topicSelect.value.trim()
+                : (topicInput ? topicInput.value.trim() : '');
             const finalTopic = rawTopic ? `${subject} — ${rawTopic}` : `${subject} Document Shuffle`;
 
             const sourceName = selectedFile.name;
